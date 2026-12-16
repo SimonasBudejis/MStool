@@ -60,7 +60,7 @@
   .buttons .wide { grid-column:1/-1 }
   .buttons button { padding:0 6px; white-space:nowrap; font-size:13px }
 
-  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(112px,1fr)); gap:12px }
   .stat { background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); padding:12px 16px }
   .stat b { display:block; font-size:24px; font-variant-numeric:tabular-nums; line-height:1.2 }
   .stat span { font-size:12px; color:var(--muted) }
@@ -83,6 +83,21 @@
   li.warn { border-left-color:var(--red) !important } li.warn .tag { color:var(--red) }
   li a { font-weight:600; white-space:nowrap }
 
+  .spinner { width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin .7s linear infinite; flex:none }
+  @keyframes spin { to { transform:rotate(360deg) } }
+  @media (prefers-reduced-motion:reduce) { .spinner { animation-duration:2.5s } }
+
+  .has-tip { position:relative }
+  div.has-tip { display:flex; align-items:center }
+  div.has-tip .check input { margin:0 }
+  .tip { display:inline-grid; place-items:center; width:15px; height:15px; margin-left:6px; border:1px solid var(--line); border-radius:50%; font-size:10px; font-weight:800; color:var(--muted); cursor:help; vertical-align:text-bottom; flex:none; line-height:1 }
+  .field span.tip { font-size:10px; font-weight:800 }
+  .field span.tip:hover, .field span.tip:focus-visible, .tip:hover, .tip:focus-visible { border-color:var(--accent); color:var(--accent) }
+  .field span.bubble, .bubble { color:var(--card); font-weight:500 }
+  .bubble { position:absolute; left:0; bottom:calc(100% + 6px); z-index:10; width:max-content; max-width:250px; padding:8px 10px; border-radius:9px; background:var(--text); color:var(--card); font-size:12px; font-weight:500; line-height:1.4; box-shadow:0 6px 20px rgba(0,0,0,.25); visibility:hidden; opacity:0; transition:opacity .12s }
+  .two > :nth-child(even) .bubble { left:auto; right:0 }
+  .tip:hover + .bubble, .tip:focus + .bubble, .bubble:hover { visibility:visible; opacity:1 }
+
   @media (max-width:880px) { .layout { grid-template-columns:minmax(0,1fr) } }
   @media (max-width:520px) { #messages li { grid-template-columns:62px 1fr auto } #messages li .text { grid-column:1/-1 } }
 </style>
@@ -99,6 +114,7 @@
   </header>
 
   <div id="updatebar">
+    <span class="spinner" id="spinner" role="status" aria-label="Checking for updates" hidden></span>
     <strong id="version"></strong>
     <span id="update_text" class="muted"></span>
     <span class="spacer"></span>
@@ -120,7 +136,7 @@
             <label class="field"><span>Min price €</span><input id="min_price" type="number" step="any" required></label>
             <label class="field"><span>Max price €</span><input id="max_price" type="number" step="any" required></label>
           </div>
-          <label class="field"><span>Review near misses within (discount points, 0 = off)</span><input id="review_margin" type="number" min="0" step="any" required></label>
+          <label class="field"><span>Review margin (points, 0 = off)</span><input id="review_margin" type="number" min="0" step="any" required></label>
           <hr>
           <label class="check"><input type="checkbox" id="sb_on"> Scan SkinBaron</label>
           <label class="check"><input type="checkbox" id="sp_on"> Scan Skinport</label>
@@ -183,6 +199,67 @@ const $ = id => document.getElementById(id);
 let dirty = false;
 let loaded = null;   // version this page was served by
 let state = null;
+let lastChecked = null, spinUntil = 0, checking = false;
+
+const TIPS = {
+  include: 'Only items whose type or name contains one of these words, e.g. AK-47, Knife. Empty means every item.',
+  exclude: 'Skip items whose type or name contains one of these words, e.g. Sticker, Souvenir.',
+  min_discount: 'How much cheaper than the reference price a deal must be. SkinBaron compares with the Steam price, Skinport with its suggested price.',
+  max_discount: 'Bigger discounts than this are treated as suspicious and are not counted as deals.',
+  min_price: 'Ignore items cheaper than this, in euro.',
+  max_price: 'Ignore items more expensive than this, in euro.',
+  review_margin: 'Also flag items that miss your minimum discount by up to this many points, so you can judge them yourself. 0 turns review off.',
+  sb_on: 'Read SkinBaron\'s public market page.',
+  sp_on: 'Listen to Skinport\'s live feed of new listings.',
+  sort: 'Which SkinBaron list to read: its biggest discounts, or the newest offers.',
+  poll: 'Seconds between SkinBaron reads. At least 30, to avoid being blocked.',
+  hold_on: 'Try to put each SkinBaron deal in your cart, which reserves it for 15 minutes. Needs sign-in. Never pays. Not yet tried on the real site.',
+  max_active: 'Stop adding to the cart once this many items are being held.'
+};
+
+function addTips() {
+  for (const [id, text] of Object.entries(TIPS)) {
+    const input = $(id), label = input.closest('label');
+    let box = label, after = label.querySelector('span');
+    if (input.type === 'checkbox') {   // outside the label, so clicking "?" does not tick the box
+      box = document.createElement('div');
+      label.replaceWith(box);
+      box.append(label);
+      label.style.display = 'inline-flex';
+      after = null;
+    }
+    box.classList.add('has-tip');
+    const tip = node('span', 'tip', '?'), bubble = node('span', 'bubble', text);
+    tip.tabIndex = 0;
+    tip.setAttribute('aria-label', text);
+    tip.onclick = e => e.preventDefault();
+    bubble.setAttribute('aria-hidden', 'true');
+    bubble.onclick = e => e.preventDefault();
+    input.setAttribute('aria-label', (after || label).textContent.trim());
+    if (after) after.append(tip, bubble); else box.append(tip, bubble);
+  }
+}
+
+// A check takes well under a second, so keep the spinner up long enough to be seen.
+function spin(ms) {
+  spinUntil = Math.max(spinUntil, Date.now() + ms);
+  drawSpinner();
+  setTimeout(drawSpinner, ms + 20);
+}
+
+function drawSpinner() {
+  const on = checking || Date.now() < spinUntil || (state && state.update.state === 'checking');
+  $('spinner').hidden = !on;
+  if (on) $('update_text').textContent = 'Checking for updates...';
+  else if (state) $('update_text').textContent = updateText(state);
+}
+
+function updateText(s) {
+  const u = s.update;
+  const says = u.state === 'available' ? 'Updated version found' + (u.behind ? ' (' + u.behind + ' change' + (u.behind === 1 ? '' : 's') + ')' : '') + (s.mode !== 'idle' ? '. Stop scanning to install it.' : '')
+    : u.state === 'current' ? 'Up to date' : '';
+  return [says, u.note, u.checked ? 'checked ' + clock(u.checked) : ''].filter(Boolean).join(' · ');
+}
 const drawn = {};    // only redraw lists that changed, so links stay clickable
 
 async function post(path, body) {
@@ -277,9 +354,9 @@ function show(s) {
 
   const u = s.update, found = u.state === 'available';
   $('version').textContent = 'Version ' + s.running.version + (s.running.commit ? ' (' + s.running.commit + ')' : '');
-  const says = found ? 'Updated version found' + (u.behind ? ' (' + u.behind + ' change' + (u.behind === 1 ? '' : 's') + ')' : '') + (busy ? '. Stop scanning to install it.' : '')
-    : u.state === 'current' ? 'Up to date' : u.state === 'checking' ? 'Checking for updates...' : '';
-  $('update_text').textContent = [says, u.note, u.checked ? 'checked ' + clock(u.checked) : ''].filter(Boolean).join(' · ');
+  if (u.checked && lastChecked && u.checked !== lastChecked) spin(1200);  // a background check ran
+  lastChecked = u.checked || lastChecked;
+  drawSpinner();
   $('updatebar').className = found ? 'found' : '';
   $('update').disabled = busy || !found;
 
@@ -337,11 +414,18 @@ $('form').addEventListener('submit', async e => {
 $('only').onchange = () => state && drawMessages();
 $('start').onclick = () => post('/api/start');
 $('stop').onclick = () => post('/api/stop');
-$('check').onclick = () => post('/api/update/check');
+$('check').onclick = async () => {
+  checking = true;
+  $('check').disabled = true;
+  spin(1200);
+  try { await post('/api/update/check'); }
+  finally { checking = false; $('check').disabled = false; drawSpinner(); }
+};
 $('update').onclick = () => post('/api/update');
 $('auth_check').onclick = () => post('/api/auth/check');
 $('login_done').onclick = () => post('/api/login/done');
 for (const b of document.querySelectorAll('[data-login]')) b.onclick = () => post('/api/login', {site: b.dataset.login});
+addTips();
 (async function loop() { await refresh(); setTimeout(loop, 1500); })();
 </script>
 </body>
