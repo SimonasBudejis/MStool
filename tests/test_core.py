@@ -27,6 +27,39 @@ class CoreTests(unittest.TestCase):
         sticker = Deal("x", "k", "AK-47 fan", 10, 20, "u", "Sticker")
         self.assertFalse(matches(sticker, {**FILTERS, "exclude": ["Sticker"]}))
 
+    def test_history_survives_a_restart(self):
+        from mstool import config, scanner as s
+        cfg = config.defaults()
+        cfg["filters"].update(include=[], exclude=[])
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(s, "HISTORY", Path(tmp) / "history.json"), \
+             mock.patch.object(s, "LOG", Path(tmp) / "events.jsonl"):
+            first = s.Scanner(echo=False)
+            first._report(deal(), cfg, None, set())
+            first.save_history()
+            second = s.Scanner(echo=False)
+            self.assertEqual([d["name"] for d in second.deals], ["AK-47 | Redline"])
+            self.assertEqual(second.messages[-1]["kind"], "deal")
+            second._report(deal(), cfg, None, set())          # same item, next run
+            self.assertEqual(len(second.deals), 1)
+            self.assertEqual(second.counts["matches"], 0)
+
+    def test_stops_only_after_the_last_page_closes(self):
+        from mstool import ui
+        with mock.patch.object(ui.updater, "version", return_value={}):
+            app = ui.App()
+        self.assertFalse(any(app.tick() for _ in range(30)))   # nobody has connected yet
+        app.seen("a")
+        app.seen("b")
+        app.bye("a")
+        self.assertFalse(any(app.tick() for _ in range(30)))   # one page still open
+        app.bye("b")
+        app.tick()
+        app.seen("c")                                          # a reload
+        self.assertFalse(app.tick())
+        app.bye("c")
+        self.assertEqual([app.tick() for _ in range(ui.CLOSE_AFTER)][-1], True)
+
     def test_near_misses_need_review(self):
         f = {**FILTERS, "review_margin": 5}
         self.assertIn("short", review_reason(deal(price=17.0), f))        # 15% off, wants 20

@@ -74,7 +74,7 @@
   .empty { text-align:center; color:var(--muted); padding:18px 0 4px; margin:0 }
 
   #messages { list-style:none; margin:0; padding:0; max-height:460px; overflow:auto; display:grid; gap:4px }
-  #messages li { display:grid; grid-template-columns:62px 62px minmax(0,1fr) auto; gap:10px; align-items:baseline; padding:6px 10px; border-radius:8px; border-left:3px solid transparent; overflow-wrap:anywhere }
+  #messages li { display:grid; grid-template-columns:96px 58px minmax(0,1fr) auto; gap:10px; align-items:baseline; padding:6px 10px; border-radius:8px; border-left:3px solid transparent; overflow-wrap:anywhere }
   #messages time { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums }
   .tag { font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted) }
   li.deal { border-left-color:var(--green) !important; background:color-mix(in srgb, var(--green) 13%, transparent) } li.deal .tag { color:var(--green) }
@@ -98,8 +98,13 @@
   .two > :nth-child(even) .bubble { left:auto; right:0 }
   .tip:hover + .bubble, .tip:focus + .bubble, .bubble:hover { visibility:visible; opacity:1 }
 
+  #limits { margin-bottom:16px; padding:10px 14px; border:1px solid var(--line); border-radius:12px; background:var(--card) }
+  #limits summary { cursor:pointer; font-weight:600 }
+  #limits .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:4px 24px; margin-top:8px }
+  #limits ul { margin:4px 0 0; padding-left:18px; color:var(--muted) }
+
   @media (max-width:880px) { .layout { grid-template-columns:minmax(0,1fr) } }
-  @media (max-width:520px) { #messages li { grid-template-columns:62px 1fr auto } #messages li .text { grid-column:1/-1 } }
+  @media (max-width:520px) { #messages li { grid-template-columns:96px 1fr auto } #messages li .text { grid-column:1/-1 } }
 </style>
 </head>
 <body>
@@ -121,6 +126,31 @@
     <button id="check">Check now</button>
     <button id="update" class="primary" disabled>Update</button>
   </div>
+  <details id="limits" open>
+    <summary>What works and what does not</summary>
+    <div class="cols">
+      <div><strong>SkinBaron</strong>
+        <ul>
+          <li>Can try to hold a deal in your cart (15 minutes, per its terms). Needs sign-in. <b>Not yet tried on the real site.</b></li>
+          <li>Reads only the first page of the public list, about 20 to 40 entries, often stickers.</li>
+          <li>It may show a "Just a moment" check. You have to clear it yourself.</li>
+        </ul>
+      </div>
+      <div><strong>Skinport</strong>
+        <ul>
+          <li><b>No holding:</b> its cart does not reserve items, so someone else can still buy them. You buy by hand.</li>
+          <li>Shows only items listed while a scan is running, so it can be quiet for a while.</li>
+          <li>Discount is against Skinport's suggested price, not the Steam price.</li>
+        </ul>
+      </div>
+      <div><strong>This tool</strong>
+        <ul>
+          <li>Closing this page stops the tool, including a running scan.</li>
+          <li>It never buys or pays. No phone notifications yet.</li>
+        </ul>
+      </div>
+    </div>
+  </details>
   <div id="error" role="alert"></div>
 
   <div class="layout">
@@ -166,8 +196,8 @@
 
     <div class="column">
       <div class="stats">
-        <div class="stat"><b id="n_deals">0</b><span>deals</span></div>
-        <div class="stat"><b id="n_review">0</b><span>to review</span></div>
+        <div class="stat"><b id="n_deals">0</b><span>new deals this scan</span></div>
+        <div class="stat"><b id="n_review">0</b><span>new to review</span></div>
         <div class="stat"><b id="n_sb">0</b><span>SkinBaron offers read</span></div>
         <div class="stat"><b id="n_sp">0</b><span>Skinport listings seen</span></div>
         <div class="stat"><b id="n_holds">0</b><span>active holds</span></div>
@@ -261,6 +291,11 @@ function updateText(s) {
   return [says, u.note, u.checked ? 'checked ' + clock(u.checked) : ''].filter(Boolean).join(' · ');
 }
 const drawn = {};    // only redraw lists that changed, so links stay clickable
+// The tool stops when its last page closes, so each page says who it is.
+const CLIENT = Math.random().toString(36).slice(2) + Date.now().toString(36);
+addEventListener('pagehide', () => fetch('/api/bye', {method:'POST', keepalive:true, headers:{'X-MStool':'1','X-Client':CLIENT}}));
+try { $('limits').open = localStorage.getItem('limits') !== 'closed'; } catch {}
+$('limits').addEventListener('toggle', () => { try { localStorage.setItem('limits', $('limits').open ? 'open' : 'closed'); } catch {} });
 
 async function post(path, body) {
   const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json','X-MStool':'1'}, body:JSON.stringify(body||{})});
@@ -393,7 +428,7 @@ function show(s) {
 
 async function refresh() {
   try {
-    const r = await fetch('/api/state');
+    const r = await fetch('/api/state', {headers:{'X-Client':CLIENT}});
     const s = await r.json();
     if (r.ok) show(s); else $('error').textContent = s.error;
   } catch {

@@ -9,24 +9,56 @@ from .browser import Browser, read_auth
 from .deals import matches, review_reason
 
 LOG = config.ROOT / "logs" / "events.jsonl"
+HISTORY = config.ROOT / "logs" / "history.json"
+KEEP_DEALS = 500
+KEEP_NOTES = 100   # ordinary activity lines; deal and review lines are kept separately
 
 
 class Scanner:
-    """One scan at a time. Holds are remembered across stop/start."""
+    """One scan at a time. Activity, deals and holds are kept across scans and restarts."""
 
     def __init__(self, echo=True):
         self.echo = echo
         self.stop_event = threading.Event()
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.holds = []          # expiry time of each active hold
+        self.messages, self.deals = [], []
+        self.reported = {}       # item key -> None, in order; already shown, do not repeat
         self.held_keys = set()   # items tried once are never held again
+        self.dirty = False
+        self.load_history()
         self.reset()
 
+    def load_history(self):
+        try:
+            data = json.loads(HISTORY.read_text(encoding="utf-8"))
+            self.messages = list(data["messages"])
+            self.deals = list(data["deals"])
+            self.reported = dict.fromkeys(data["reported"])
+            self.held_keys = set(data["held"])
+            self.holds = [float(t) for t in data["holds"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # first run, or a damaged file: start empty
+
+    def save_history(self):
+        with self.lock:
+            if not self.dirty:
+                return
+            data = {"messages": self.messages, "deals": self.deals, "reported": list(self.reported)[-5000:],
+                    "held": list(self.held_keys), "holds": self.holds}
+            try:
+                HISTORY.parent.mkdir(exist_ok=True)
+                part = HISTORY.with_suffix(".part")
+                part.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                part.replace(HISTORY)  # never leaves a half-written file behind
+                self.dirty = False
+            except OSError:
+                pass  # try again on the next pass
+
     def reset(self):
+        """Per-scan figures only."""
         self.status = {"skinbaron": "off", "skinport": "off"}
         self.counts = {"skinport listings": 0, "skinbaron offers": 0, "matches": 0, "to review": 0}
-        self.deals = []
-        self.messages = []
 
     def snapshot(self):
         with self.lock:
@@ -47,7 +79,12 @@ class Scanner:
         """kind: info, deal, review, hold, warn or sold. The UI highlights by kind."""
         now = time.strftime("%H:%M:%S")
         with self.lock:
-            self.messages = (self.messages + [{"time": now, "kind": kind, "text": text, "url": url}])[-300:]
+            self.messages.append({"time": time.strftime("%d.%m ") + now, "kind": kind, "text": text, "url": url})
+            found = [m for m in self.messages if m["kind"] in ("deal", "review")][-KEEP_DEALS:]
+            notes = [m for m in self.messages if m["kind"] not in ("deal", "review")][-KEEP_NOTES:]
+            keep = {id(m) for m in found + notes}
+            self.messages = [m for m in self.messages if id(m) in keep]
+            self.dirty = True
         if self.echo:
             label = "" if kind in ("info", "warn") else kind.upper() + " "
             print(now, label + text, url, flush=True)
@@ -67,22 +104,31 @@ class Scanner:
             return
         seen.add(deal.key)
         line = f"[{deal.market}] {deal.name}  €{deal.price:.2f}  -{deal.discount}%"
+        new = deal.key not in self.reported
         if not matches(deal, cfg["filters"]):
             reason = review_reason(deal, cfg["filters"])
-            if reason:
+            if reason and new:
+                with self.lock:
+                    self.reported[deal.key] = None
                 self.count("to review")
                 self.say(f"{line}  ({reason})", "review", deal.url)
                 self.log("review", market=deal.market, name=deal.name, price=deal.price,
                          discount=deal.discount, url=deal.url, reason=reason)
             return
-        self.count("matches")
-        self.say(line, "deal", deal.url)
-        row = {"time": time.strftime("%H:%M:%S"), "market": deal.market, "name": deal.name,
-               "price": deal.price, "discount": deal.discount, "url": deal.url, "hold": ""}
-        with self.lock:
-            self.deals = (self.deals + [row])[-200:]
-        self.log("deal", market=deal.market, name=deal.name, price=deal.price,
-                 discount=deal.discount, url=deal.url)
+        row = next((d for d in self.deals if d.get("key") == deal.key), None)
+        if row is None:
+            # An item first listed for review can become a deal when the criteria change.
+            row = {"key": deal.key, "time": time.strftime("%d.%m %H:%M:%S"), "market": deal.market,
+                   "name": deal.name, "price": deal.price, "discount": deal.discount,
+                   "url": deal.url, "hold": ""}
+            with self.lock:
+                self.reported[deal.key] = None
+                self.deals = (self.deals + [row])[-KEEP_DEALS:]
+                self.dirty = True
+            self.count("matches")
+            self.say(line, "deal", deal.url)
+            self.log("deal", market=deal.market, name=deal.name, price=deal.price,
+                     discount=deal.discount, url=deal.url)
         hold = cfg["hold"]
         if not hold["enabled"] or deal.market != "skinbaron" or deal.key in self.held_keys:
             return
@@ -131,6 +177,7 @@ class Scanner:
             self.status[market] = "starting" if cfg[market]["enabled"] else "off"
         try:
             while not self.stop_event.is_set() and (not end or time.time() < end):
+                self.save_history()
                 now = time.time()
                 if holding and now >= next_auth:
                     self.check_login(browser)
@@ -181,3 +228,4 @@ class Scanner:
             for market in self.status:
                 self.status[market] = "off"
             self.say("Stopped. " + ", ".join(f"{k}: {v}" for k, v in self.counts.items()))
+            self.save_history()

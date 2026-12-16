@@ -14,7 +14,10 @@ findings: `README.md` (keep it current when behaviour or findings change).
 - `mstool/__main__.py` command line. `mstool/scanner.py` scan loop; a Browser is used only by the
   thread that created it.
 - `mstool/ui.py` local server (127.0.0.1 only, Host and `X-MStool` header checks), `ui.html` page.
-  Keep those checks, and render site data with `textContent`.
+  Keep those checks, and render site data with `textContent`. It stops when the last page leaves
+  (`/api/bye` plus polling) and a new launch replaces a running one (`/api/quit`).
+- History lives in `logs/history.json`, written by `Scanner`; an item already there is not reported
+  again.
 - `mstool/skinbaron.py` polls the public listing JSON. `mstool/skinport.py` live sale feed.
 - `mstool/updater.py` version check and self-update (GitHub zip, or git in a clone). `package.py`
   builds the zip to share. `mstool/commit.txt` is filled by `export-subst`; leave it as is.

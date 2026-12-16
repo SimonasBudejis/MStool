@@ -33,7 +33,9 @@ run.bat
 
 This opens the UI at http://127.0.0.1:8765, reachable only from your own computer. Set your
 criteria, press **Save criteria**, then **Start scanning**. Criteria are locked while it runs.
-Closing the tab does not stop the scan; Ctrl+C in the terminal does.
+Closing the last MStool tab stops the tool, including a running scan, so keep it open during long
+tests. Starting it again while it is running closes the old copy first. Activity and matching deals
+are kept in `logs/history.json` across scans and restarts (delete that file to start over).
 
 For the terminal only: `./run.sh scan` (`--minutes 30` stops by itself).
 
