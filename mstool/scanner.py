@@ -5,7 +5,7 @@ import threading
 import time
 
 from . import config, skinbaron, skinport
-from .browser import Browser
+from .browser import Browser, read_auth
 from .deals import matches
 
 LOG = config.ROOT / "logs" / "events.jsonl"
@@ -78,7 +78,9 @@ class Scanner:
         if not hold["enabled"] or deal.market != "skinbaron" or deal.key in self.held_keys:
             return
         self.holds = [t for t in self.holds if t > time.time()]
-        if len(self.holds) >= hold["max_active"]:
+        if read_auth()["signed_in"] is False:
+            result = "not held: not signed in"
+        elif len(self.holds) >= hold["max_active"]:
             result = "not held: hold limit reached"
         else:
             self.held_keys.add(deal.key)
@@ -93,6 +95,16 @@ class Scanner:
         self.say(f"  hold: {result}")
         self.log("hold", url=deal.url, result=result)
 
+    def check_login(self, browser):
+        try:
+            answer = browser.check_login()
+        except Exception as e:
+            self.say(f"Sign-in check failed: {type(e).__name__}")
+            return
+        self.say({True: "SkinBaron: signed in",
+                  False: "SkinBaron: NOT signed in, so nothing will be held. Stop, sign in, start again."}
+                 .get(answer, "SkinBaron: could not tell whether you are signed in"))
+
     def run(self, cfg, minutes=0):
         """Blocks until stop_event is set or the time is up."""
         self.reset()
@@ -102,12 +114,17 @@ class Scanner:
         feed = None
         next_feed = next_poll = 0.0
         backoff = 0
+        next_auth = 0.0
+        holding = cfg["hold"]["enabled"] and cfg["skinbaron"]["enabled"]
         end = time.time() + minutes * 60 if minutes else None
         for market in self.status:
             self.status[market] = "starting" if cfg[market]["enabled"] else "off"
         try:
             while not self.stop_event.is_set() and (not end or time.time() < end):
                 now = time.time()
+                if holding and now >= next_auth:
+                    self.check_login(browser)
+                    next_auth = time.time() + 600
                 if cfg["skinport"]["enabled"] and not feed and now >= next_feed:
                     try:
                         feed = skinport.start(cfg["skinport"]["currency"],

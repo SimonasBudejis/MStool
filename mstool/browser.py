@@ -3,6 +3,7 @@
 Nothing here disguises the browser or solves bot checks. If a check appears,
 a person has to clear it in the window.
 """
+import json
 import re
 import time
 
@@ -13,6 +14,38 @@ LOGIN_URLS = {"skinbaron": "https://skinbaron.de/en", "skinport": "https://skinp
 ADD_BUTTON = re.compile(r"add to cart|in den warenkorb", re.I)
 ADDED = re.compile(r"added to your shopping cart|has been added to cart", re.I)
 PRICE = re.compile(r"€\s?(\d(?:[\d.,]*\d)?)|(\d(?:[\d.,]*\d)?)\s?€")
+
+
+AUTH_FILE = ROOT / "logs" / "auth.json"
+# The site's own "am I signed in?" call: {"loggedIn": true or false}.
+LOGIN_CHECK = """async () => {
+  const r = await fetch('/api/v2/Authentication/LoginCheck');
+  return r.ok ? (await r.json()).loggedIn : null;
+}"""
+
+
+def read_auth():
+    """Last known SkinBaron sign-in: {'signed_in': bool or None, 'checked': time}."""
+    try:
+        data = json.loads(AUTH_FILE.read_text(encoding="utf-8"))
+        return {"signed_in": data["signed_in"], "checked": data["checked"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"signed_in": None, "checked": None}
+
+
+def login_state(page):
+    """True or False if the page can tell, otherwise None. Remembers the answer."""
+    if not page.url.startswith("https://skinbaron.de/"):
+        return None  # e.g. on Steam's own sign-in page
+    try:
+        answer = page.evaluate(LOGIN_CHECK)
+    except Exception:
+        return None
+    if not isinstance(answer, bool):
+        return None
+    AUTH_FILE.parent.mkdir(exist_ok=True)
+    AUTH_FILE.write_text(json.dumps({"signed_in": answer, "checked": round(time.time())}), encoding="utf-8")
+    return answer
 
 
 def prices_in(text):
@@ -62,8 +95,24 @@ class Browser:
         page = self.open().new_page()
         page.goto(LOGIN_URLS[site])
         input(f"Sign in to {site} in the browser window, then press Enter here... ")
+        if site == "skinbaron":
+            answer = login_state(page)
+            print({True: "SkinBaron: signed in.", False: "SkinBaron: NOT signed in."}.get(answer, "Could not tell whether you are signed in."))
         self.close()
         print("Saved. The session is stored in the 'profile' folder; keep it private.")
+
+    def check_login(self):
+        """Open SkinBaron briefly and ask whether the saved session is signed in."""
+        page = self.open().new_page()
+        try:
+            page.goto(LOGIN_URLS["skinbaron"], wait_until="domcontentloaded")
+            for _ in range(15):
+                if "just a moment" not in page.title().lower():
+                    break
+                page.wait_for_timeout(1000)
+            return login_state(page)
+        finally:
+            page.close()
 
     def hold(self, deal, challenge_wait):
         """Try to put the deal in the cart. Returns 'held', 'unconfirmed' or a reason."""
@@ -77,6 +126,8 @@ class Browser:
             if time.time() > deadline:
                 return "bot check not cleared"
             page.wait_for_timeout(1000)
+        if login_state(page) is False:
+            return "not signed in; page left open"
         try:
             page.get_by_role("button", name=ADD_BUTTON).first.wait_for(timeout=15000)
         except Exception:

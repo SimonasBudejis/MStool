@@ -1,6 +1,10 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from mstool.browser import find_button, prices_in
+from mstool import browser as browser_module
+from mstool.browser import find_button, login_state, prices_in, read_auth
 from mstool.deals import Deal, matches
 from mstool.skinbaron import parse
 from mstool.skinport import to_deal
@@ -33,6 +37,22 @@ class CoreTests(unittest.TestCase):
 
     def test_prices(self):
         self.assertEqual(prices_in("€1,328.96 then 1.328,96 € and €5"), [1328.96, 1328.96, 5.0])
+
+    def test_sign_in_status(self):
+        def page(answer, url="https://skinbaron.de/en"):
+            return mock.Mock(url=url, evaluate=mock.Mock(return_value=answer))
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(browser_module, "AUTH_FILE", Path(tmp) / "auth.json"):
+            self.assertIsNone(read_auth()["signed_in"])
+            self.assertTrue(login_state(page(True)))
+            self.assertTrue(read_auth()["signed_in"])
+            # Steam's page or a blocked check must not overwrite what we know.
+            self.assertIsNone(login_state(page(False, "https://steamcommunity.com/openid")))
+            self.assertIsNone(login_state(page(None)))
+            self.assertTrue(read_auth()["signed_in"])
+            self.assertFalse(login_state(page(False)))
+            self.assertFalse(read_auth()["signed_in"])
 
     def test_picks_the_button_beside_the_right_price(self):
         from playwright.sync_api import sync_playwright

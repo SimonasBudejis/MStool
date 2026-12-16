@@ -38,6 +38,8 @@ and notifications, price check (diagram step 4), CSFloat, CS.MONEY, SkinsMonkey.
 
 - Skinport's feed needs `serializer="msgpack"` and `timestamp_requests=False` (per its docs);
   without the second, Cloudflare returns 403. Prices are in cents. Carted items are not reserved.
+- SkinBaron sign-in: `/api/v2/Authentication/LoginCheck` returns `loggedIn`, asked from a page in
+  the saved profile; last answer is kept in `logs/auth.json`.
 - SkinBaron carts hold for 15 minutes (terms of service). No cart API. Offer pages showed a
   Cloudflare check in research. The add-to-cart selector is unverified against the real page.
 - SkinBaron's public listing gives only the first page; extra filter parameters behaved

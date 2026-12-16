@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import config, updater
-from .browser import LOGIN_URLS, Browser
+from .browser import LOGIN_URLS, Browser, login_state, read_auth
 from .scanner import Scanner
 
 PAGE = Path(__file__).with_name("ui.html")
@@ -21,7 +21,7 @@ class App:
         self.scanner = Scanner()
         self.lock = threading.Lock()
         self.thread = None
-        self.mode = "idle"      # idle | scanning | login | updating
+        self.mode = "idle"      # idle | scanning | login | checking | updating
         self.login_done = threading.Event()
         self.error = ""
         self.running = updater.version()  # what this process loaded, not what is on disk
@@ -56,7 +56,7 @@ class App:
     def state(self):
         return {"mode": self.mode, "stopping": self.scanner.stop_event.is_set() and self.mode == "scanning",
                 "error": self.error, "config": config.load(), **self.scanner.snapshot(),
-                "running": self.running, "update": self.update}
+                "running": self.running, "update": self.update, "auth": read_auth()}
 
     def _start(self, mode, target):
         with self.lock:
@@ -106,12 +106,29 @@ class App:
             try:
                 page = browser.open().new_page()
                 page.goto(LOGIN_URLS[site])
+                ticks = 0
                 while not self.login_done.is_set() and not page.is_closed():
                     page.wait_for_timeout(500)
+                    ticks += 1
+                    if site == "skinbaron" and ticks % 10 == 0:
+                        login_state(page)  # show the result while the window is open
+                if site == "skinbaron" and not page.is_closed():
+                    login_state(page)
             finally:
                 browser.close()
 
         self._start("login", work)
+
+    def check_auth(self):
+        def work():
+            browser = Browser()
+            try:
+                if browser.check_login() is None:
+                    raise RuntimeError("SkinBaron did not answer (it may be showing a bot check)")
+            finally:
+                browser.close()
+
+        self._start("checking", work)
 
     def shutdown(self):
         self.stop()
@@ -164,6 +181,8 @@ def handler(app, port):
                     app.save(body)
                 elif self.path == "/api/login":
                     app.login(body.get("site"))
+                elif self.path == "/api/auth/check":
+                    app.check_auth()
                 elif self.path == "/api/update/check":
                     app.check_updates()
                 elif self.path == "/api/update":

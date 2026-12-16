@@ -73,7 +73,10 @@
     </section>
     <section>
       <h2>Sign in</h2>
-      <p class="muted">Opens a separate browser window. You sign in there yourself; this page never sees your password. Only holding needs it.</p>
+      <p><span id="auth_dot">●</span> SkinBaron: <strong id="auth_text">not checked yet</strong> <span id="auth_when" class="muted"></span><br>
+        <span class="muted">Skinport: no cart holding, so sign-in is not needed.</span></p>
+      <p><button id="auth_check">Check sign-in now</button></p>
+      <p class="muted">Sign-in opens a separate browser window. You sign in there yourself; this page never sees your password. Only holding needs it.</p>
       <button data-login="skinbaron">SkinBaron</button> <button data-login="skinport">Skinport</button>
       <button id="login_done" class="primary" hidden>I'm signed in</button>
     </section>
@@ -82,6 +85,7 @@
   <div class="content">
     <section>
       <h2>Status</h2>
+      <p id="auth_warning" style="color:#d9480f" hidden>Cart adds are on, but SkinBaron is not signed in.</p>
       <div>SkinBaron: <span id="st_skinbaron"></span></div>
       <div>Skinport: <span id="st_skinport"></span></div>
       <p class="muted" id="counts"></p>
@@ -161,6 +165,12 @@ function show(s) {
   $('login_done').hidden = s.mode !== 'login';
   if (s.error) $('error').textContent = s.error;
   if (!dirty) fill(s.config);
+  const signed = s.auth.signed_in;
+  $('auth_text').textContent = signed === true ? 'signed in' : signed === false ? 'not signed in' : 'not checked yet';
+  $('auth_dot').style.color = signed === true ? '#2f9e44' : signed === false ? '#d9480f' : '#888';
+  $('auth_when').textContent = s.auth.checked ? '(checked ' + new Date(s.auth.checked * 1000).toLocaleTimeString() + ')' : '';
+  $('auth_check').disabled = busy;
+  $('auth_warning').hidden = !(s.config.hold.enabled && signed === false);
   for (const m of ['skinbaron','skinport']) $('st_' + m).textContent = s.status[m];
   $('counts').textContent = Object.entries(s.counts).map(([k,v]) => k + ': ' + v).join(' · ') + ' · active holds: ' + s.active_holds;
   $('none').hidden = s.deals.length > 0;
@@ -206,6 +216,7 @@ $('start').onclick = () => post('/api/start');
 $('stop').onclick = () => post('/api/stop');
 $('check').onclick = () => post('/api/update/check');
 $('update').onclick = () => post('/api/update');
+$('auth_check').onclick = () => post('/api/auth/check');
 $('login_done').onclick = () => post('/api/login/done');
 for (const b of document.querySelectorAll('[data-login]')) b.onclick = () => post('/api/login', {site: b.dataset.login});
 (async function loop() { await refresh(); setTimeout(loop, 1500); })();

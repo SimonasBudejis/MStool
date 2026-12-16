@@ -37,6 +37,10 @@ Closing the tab does not stop the scan; Ctrl+C in the terminal does.
 
 For the terminal only: `./run.sh scan` (`--minutes 30` stops by itself).
 
+The **Sign in** panel shows whether SkinBaron is signed in. It is checked while the sign-in window
+is open, on **Check sign-in now**, and every 10 minutes during a scan with holding on. Nothing is
+held while signed out.
+
 Sign in with the UI buttons, or from the terminal (a browser window opens; you log in yourself, the tool never sees the password):
 
 ```bash
