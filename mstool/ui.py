@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -34,7 +35,10 @@ class App:
         if not self.check_lock.acquire(blocking=False):
             return
         try:
-            self.update = updater.check()
+            result = updater.check()
+            if result["state"] == "unknown" and self.update["state"] == "available":
+                result = {**self.update, "note": result["note"]}  # keep what we already found
+            self.update = {**result, "checked": round(time.time())}
         finally:
             self.check_lock.release()
 

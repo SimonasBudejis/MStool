@@ -5,106 +5,185 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MStool</title>
 <style>
-  :root { --bg:#f7f6f3; --card:#fff; --text:#1d1b18; --muted:#6d675e; --line:#e2ddd4; --accent:#ff9e43; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --card:#201e1b; --text:#ece8e1; --muted:#9d968b; --line:#35312b; } }
+  :root {
+    --bg:#f4f5f7; --card:#fff; --field:#f9fafb; --text:#16181d; --muted:#667085; --line:#e4e7ec;
+    --accent:#ff8a1f; --accent-text:#1b1206; --green:#17915a; --red:#d92d20; --amber:#dc8a00; --blue:#2e6bd9;
+    --shadow:0 1px 2px rgba(16,24,40,.06),0 4px 14px rgba(16,24,40,.05);
+  }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg:#0e1014; --card:#171a21; --field:#11141a; --text:#e8eaf0; --muted:#98a0af; --line:#272c36;
+    --green:#3ccf8e; --red:#ff6b61; --amber:#ffb224; --blue:#6ea0ff; --shadow:none;
+  } }
   * { box-sizing:border-box }
-  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,sans-serif }
-  main { max-width:1100px; margin:0 auto; padding:20px; display:grid; gap:16px; grid-template-columns:320px 1fr }
-  header { grid-column:1/-1; display:flex; gap:12px; align-items:center; flex-wrap:wrap }
-  h1 { font-size:20px; margin:0 auto 0 0 } h2 { font-size:14px; margin:0 0 10px }
-  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; min-width:0 }
-  button { font:inherit; padding:7px 14px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#1d1b18; font-weight:600 }
-  button:disabled { opacity:.45; cursor:default }
-  label { display:block; margin:8px 0 2px; color:var(--muted) }
-  input:not([type=checkbox]), select { width:100%; font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--text) }
-  .two { display:grid; grid-template-columns:1fr 1fr; gap:8px }
-  .check { display:flex; gap:8px; align-items:center; color:var(--text) }
-  fieldset { border:0; padding:0; margin:0 }
-  .side, .content { display:grid; gap:16px; align-content:start; min-width:0 }
+  [hidden] { display:none !important }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 Inter,"Segoe UI",system-ui,sans-serif }
+  main { max-width:1240px; margin:0 auto; padding:0 20px 32px }
+  h1 { margin:0; font-size:19px; letter-spacing:-.01em }
+  h2 { margin:0; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted) }
+  a { color:var(--blue); text-decoration:none } a:hover { text-decoration:underline }
   .muted { color:var(--muted) }
-  #updatebar { grid-column:1/-1; display:flex; gap:10px; align-items:center; flex-wrap:wrap }
-  #version { margin-right:auto }
-  #error { grid-column:1/-1; color:#d9480f; font-weight:600 }
-  .scroll { overflow:auto; max-height:480px }
-  table { width:100%; border-collapse:collapse } th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line) }
-  th { color:var(--muted); font-weight:500 } a { color:inherit }
-  pre { margin:0; white-space:pre-wrap; word-break:break-all; font-size:12px; max-height:220px; overflow:auto }
-  @media (max-width:800px) { main { grid-template-columns:1fr } }
+
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:18px 0 14px }
+  .logo { width:34px; height:34px; border-radius:10px; background:var(--accent); color:var(--accent-text); display:grid; place-items:center; font-weight:800 }
+  .spacer { margin-left:auto }
+  .pill { display:inline-flex; align-items:center; gap:7px; padding:4px 11px; border:1px solid var(--line); border-radius:99px; background:var(--card); font-size:12px; font-weight:600 }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); flex:none }
+  .green { background:var(--green) } .red { background:var(--red) } .yellow { background:#f2b705 }
+
+  button { font:inherit; font-weight:600; height:36px; padding:0 16px; border-radius:9px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer }
+  button:hover:not(:disabled) { border-color:var(--muted) }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-text) }
+  button:disabled { opacity:.4; cursor:default }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+
+  #updatebar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 14px; margin-bottom:16px; border:1px solid var(--line); border-radius:12px; background:var(--card) }
+  #updatebar.found { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, var(--card)) }
+  #error { margin:0 0 16px; padding:10px 14px; border-radius:12px; border:1px solid var(--red); color:var(--red); font-weight:600 }
+  #error:empty { display:none }
+
+  .layout { display:grid; grid-template-columns:340px minmax(0,1fr); gap:16px; align-items:start }
+  .column { display:grid; gap:16px; min-width:0 }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); padding:16px; min-width:0 }
+  .head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; min-height:22px }
+
+  fieldset { border:0; margin:0; padding:0; display:grid; gap:12px; min-width:0 }
+  .field { display:grid; gap:5px; align-content:end; min-width:0 }
+  .field span { font-size:12px; color:var(--muted); font-weight:600 }
+  input:not([type=checkbox]), select { width:100%; height:36px; font:inherit; padding:0 10px; border:1px solid var(--line); border-radius:9px; background:var(--field); color:var(--text) }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px }
+  .check { display:flex; align-items:center; gap:10px; cursor:pointer }
+  .check input { width:16px; height:16px; margin:0; accent-color:var(--accent); flex:none }
+  hr { width:100%; margin:2px 0; border:0; border-top:1px solid var(--line) }
+  .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+  .site { display:grid; grid-template-columns:8px 80px minmax(0,1fr); align-items:center; gap:10px; padding:5px 0 }
+  .buttons { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px }
+  .buttons .wide { grid-column:1/-1 }
+  .buttons button { padding:0 6px; white-space:nowrap; font-size:13px }
+
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); padding:12px 16px }
+  .stat b { display:block; font-size:24px; font-variant-numeric:tabular-nums; line-height:1.2 }
+  .stat span { font-size:12px; color:var(--muted) }
+  .warning { color:var(--red); font-weight:600; margin:10px 0 0 }
+
+  .scroll { overflow:auto; max-height:360px }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line) }
+  th { position:sticky; top:0; background:var(--card); font-size:12px; color:var(--muted) }
+  .num { text-align:right; white-space:nowrap }
+  .empty { text-align:center; color:var(--muted); padding:18px 0 4px; margin:0 }
+
+  #messages { list-style:none; margin:0; padding:0; max-height:460px; overflow:auto; display:grid; gap:4px }
+  #messages li { display:grid; grid-template-columns:62px 62px minmax(0,1fr) auto; gap:10px; align-items:baseline; padding:6px 10px; border-radius:8px; border-left:3px solid transparent; overflow-wrap:anywhere }
+  #messages time { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums }
+  .tag { font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted) }
+  li.deal { border-left-color:var(--green) !important; background:color-mix(in srgb, var(--green) 13%, transparent) } li.deal .tag { color:var(--green) }
+  li.review { border-left-color:var(--amber) !important; background:color-mix(in srgb, var(--amber) 13%, transparent) } li.review .tag { color:var(--amber) }
+  li.hold { border-left-color:var(--blue) !important } li.hold .tag { color:var(--blue) }
+  li.warn { border-left-color:var(--red) !important } li.warn .tag { color:var(--red) }
+  li a { font-weight:600; white-space:nowrap }
+
+  @media (max-width:880px) { .layout { grid-template-columns:minmax(0,1fr) } }
+  @media (max-width:520px) { #messages li { grid-template-columns:62px 1fr auto } #messages li .text { grid-column:1/-1 } }
 </style>
 </head>
 <body>
 <main>
   <header>
+    <div class="logo">MS</div>
     <h1>MStool</h1>
-    <span id="mode" class="muted">connecting...</span>
+    <span class="pill"><span class="dot" id="mode_dot"></span><span id="mode">connecting</span></span>
+    <span class="spacer"></span>
     <button id="start" class="primary">Start scanning</button>
     <button id="stop">Stop</button>
   </header>
+
   <div id="updatebar">
-    <span id="version" class="muted"></span>
-    <button id="check">Check for updates</button>
+    <strong id="version"></strong>
+    <span id="update_text" class="muted"></span>
+    <span class="spacer"></span>
+    <button id="check">Check now</button>
     <button id="update" class="primary" disabled>Update</button>
   </div>
   <div id="error" role="alert"></div>
 
-  <div class="side">
-    <section>
-      <h2>Criteria <span id="locked" class="muted"></span></h2>
-      <form id="form"><fieldset id="fields">
-        <label for="include">Skins to look for (comma separated, empty = all)</label><input id="include">
-        <label for="exclude">Skins or types to avoid</label><input id="exclude">
-        <div class="two">
-          <div><label for="min_discount">Min discount %</label><input id="min_discount" type="number" step="any" required></div>
-          <div><label for="max_discount">Max discount %</label><input id="max_discount" type="number" step="any" required></div>
-          <div><label for="min_price">Min price €</label><input id="min_price" type="number" step="any" required></div>
-          <div><label for="max_price">Max price €</label><input id="max_price" type="number" step="any" required></div>
+  <div class="layout">
+    <div class="column">
+      <section>
+        <div class="head"><h2>Criteria</h2><span id="locked" class="muted"></span></div>
+        <form id="form"><fieldset id="fields">
+          <label class="field"><span>Look for (comma separated, empty = all)</span><input id="include"></label>
+          <label class="field"><span>Avoid (skins or types)</span><input id="exclude"></label>
+          <div class="two">
+            <label class="field"><span>Min discount %</span><input id="min_discount" type="number" step="any" required></label>
+            <label class="field"><span>Max discount %</span><input id="max_discount" type="number" step="any" required></label>
+            <label class="field"><span>Min price €</span><input id="min_price" type="number" step="any" required></label>
+            <label class="field"><span>Max price €</span><input id="max_price" type="number" step="any" required></label>
+          </div>
+          <label class="field"><span>Review near misses within (discount points, 0 = off)</span><input id="review_margin" type="number" min="0" step="any" required></label>
+          <hr>
+          <label class="check"><input type="checkbox" id="sb_on"> Scan SkinBaron</label>
+          <label class="check"><input type="checkbox" id="sp_on"> Scan Skinport</label>
+          <div class="two">
+            <label class="field"><span>SkinBaron order</span><select id="sort"><option value="BP">Best deals</option><option value="NF">Newest</option></select></label>
+            <label class="field"><span>Read every (sec)</span><input id="poll" type="number" min="30" required></label>
+          </div>
+          <hr>
+          <label class="check"><input type="checkbox" id="hold_on"> Add SkinBaron deals to cart (untested)</label>
+          <label class="field"><span>Most items held at once (up to 5)</span><input id="max_active" type="number" min="0" max="5" required></label>
+          <div class="row"><button type="submit">Save criteria</button><span id="saved" class="muted"></span></div>
+        </fieldset></form>
+      </section>
+      <section>
+        <div class="head"><h2>Sign-in</h2><span id="auth_when" class="muted"></span></div>
+        <div class="site"><span class="dot" id="auth_dot"></span><strong>SkinBaron</strong><span id="auth_text">not checked yet</span></div>
+        <div class="site"><span class="dot yellow"></span><strong>Skinport</strong><span>sign-in not needed</span></div>
+        <p class="muted">Sign-in opens a separate browser window. You log in there yourself.</p>
+        <div class="buttons">
+          <button data-login="skinbaron">Sign in SkinBaron</button>
+          <button data-login="skinport">Sign in Skinport</button>
+          <button id="auth_check" class="wide">Check sign-in now</button>
+          <button id="login_done" class="primary wide" hidden>I'm signed in</button>
         </div>
-        <label class="check"><input type="checkbox" id="sb_on"> Scan SkinBaron</label>
-        <label class="check"><input type="checkbox" id="sp_on"> Scan Skinport</label>
-        <div class="two">
-          <div><label for="sort">SkinBaron order</label><select id="sort"><option value="BP">Best deals</option><option value="NF">Newest</option></select></div>
-          <div><label for="poll">Read every (s, min 30)</label><input id="poll" type="number" min="30" required></div>
-        </div>
-        <label class="check"><input type="checkbox" id="hold_on"> Add SkinBaron deals to cart (untested)</label>
-        <label for="max_active">Most items held at once (up to 5)</label><input id="max_active" type="number" min="0" max="5" required>
-        <p><button type="submit">Save criteria</button> <span id="saved" class="muted"></span></p>
-      </fieldset></form>
-    </section>
-    <section>
-      <h2>Sign in</h2>
-      <p><span id="auth_dot">●</span> SkinBaron: <strong id="auth_text">not checked yet</strong> <span id="auth_when" class="muted"></span><br>
-        <span style="color:#f2b705">●</span> Skinport: <strong>sign-in not needed</strong> <span class="muted">(no cart holding)</span></p>
-      <p><button id="auth_check">Check sign-in now</button></p>
-      <p class="muted">Sign-in opens a separate browser window. You sign in there yourself; this page never sees your password. Only holding needs it.</p>
-      <button data-login="skinbaron">SkinBaron</button> <button data-login="skinport">Skinport</button>
-      <button id="login_done" class="primary" hidden>I'm signed in</button>
-    </section>
-  </div>
+      </section>
+    </div>
 
-  <div class="content">
-    <section>
-      <h2>Status</h2>
-      <p id="auth_warning" style="color:#d9480f" hidden>Cart adds are on, but SkinBaron is not signed in.</p>
-      <div>SkinBaron: <span id="st_skinbaron"></span></div>
-      <div>Skinport: <span id="st_skinport"></span></div>
-      <p class="muted" id="counts"></p>
-    </section>
-    <section>
-      <h2>Matching deals</h2>
-      <div class="scroll"><table>
-        <thead><tr><th>Time</th><th>Item</th><th>Price</th><th>Off</th><th>Market</th><th>Hold</th></tr></thead>
-        <tbody id="deals"></tbody>
-      </table></div>
-      <p class="muted" id="none">No matches yet.</p>
-    </section>
-    <section><h2>Activity</h2><pre id="messages"></pre></section>
+    <div class="column">
+      <div class="stats">
+        <div class="stat"><b id="n_deals">0</b><span>deals</span></div>
+        <div class="stat"><b id="n_review">0</b><span>to review</span></div>
+        <div class="stat"><b id="n_sb">0</b><span>SkinBaron offers read</span></div>
+        <div class="stat"><b id="n_sp">0</b><span>Skinport listings seen</span></div>
+        <div class="stat"><b id="n_holds">0</b><span>active holds</span></div>
+      </div>
+      <section>
+        <div class="head"><h2>Markets</h2></div>
+        <div class="site"><span class="dot" id="dot_skinbaron"></span><strong>SkinBaron</strong><span id="st_skinbaron"></span></div>
+        <div class="site"><span class="dot" id="dot_skinport"></span><strong>Skinport</strong><span id="st_skinport"></span></div>
+        <p class="warning" id="auth_warning" hidden>Cart adds are on, but SkinBaron is not signed in.</p>
+      </section>
+      <section>
+        <div class="head"><h2>Activity</h2><label class="check muted"><input type="checkbox" id="only"> Only deals and review</label></div>
+        <ul id="messages"></ul>
+        <p class="empty" id="quiet">Nothing yet. Press Start scanning.</p>
+      </section>
+      <section>
+        <div class="head"><h2>Matching deals</h2></div>
+        <div class="scroll"><table>
+          <thead><tr><th>Time</th><th>Item</th><th class="num">Price</th><th class="num">Off</th><th>Market</th><th>Hold</th></tr></thead>
+          <tbody id="deals"></tbody>
+        </table></div>
+        <p class="empty" id="none">No matches yet.</p>
+      </section>
+    </div>
   </div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 let dirty = false;
 let loaded = null;   // version this page was served by
+let state = null;
+const drawn = {};    // only redraw lists that changed, so links stay clickable
 
 async function post(path, body) {
   const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json','X-MStool':'1'}, body:JSON.stringify(body||{})});
@@ -115,12 +194,14 @@ async function post(path, body) {
 }
 
 const words = text => text.split(',').map(s => s.trim()).filter(Boolean);
+const clock = t => new Date(t * 1000).toLocaleTimeString();
+const NUMBERS = ['min_discount','max_discount','min_price','max_price','review_margin'];
 
 function fill(c) {
   const f = c.filters;
   $('include').value = f.include.join(', ');
   $('exclude').value = f.exclude.join(', ');
-  for (const k of ['min_discount','max_discount','min_price','max_price']) $(k).value = f[k];
+  for (const k of NUMBERS) $(k).value = f[k];
   $('sb_on').checked = c.skinbaron.enabled;
   $('sp_on').checked = c.skinport.enabled;
   $('sort').value = c.skinbaron.sort;
@@ -131,66 +212,106 @@ function fill(c) {
 
 function read() {
   const n = id => Number($(id).value);
+  const filters = {include: words($('include').value), exclude: words($('exclude').value)};
+  for (const k of NUMBERS) filters[k] = n(k);
   return {
-    filters: {include: words($('include').value), exclude: words($('exclude').value),
-      min_discount: n('min_discount'), max_discount: n('max_discount'), min_price: n('min_price'), max_price: n('max_price')},
+    filters,
     skinbaron: {enabled: $('sb_on').checked, sort: $('sort').value, poll_seconds: n('poll')},
     skinport: {enabled: $('sp_on').checked},
     hold: {enabled: $('hold_on').checked, max_active: n('max_active')}
   };
 }
 
-function cell(row, content) {
-  const td = row.insertCell();
-  td.append(content);
+// Only the two markets we know may be linked. Everything from them is inserted as text.
+function link(url, text) {
+  if (!/^https:\/\/(skinbaron\.de|skinport\.com)\//.test(url)) return document.createTextNode(text);
+  const a = document.createElement('a');
+  a.href = url; a.target = '_blank'; a.rel = 'noreferrer'; a.textContent = text;
+  return a;
+}
+
+function node(tag, className, content) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (content !== undefined) el.append(content);
+  return el;
+}
+
+function drawMessages() {
+  const all = state.messages;
+  const list = $('only').checked ? all.filter(m => m.kind === 'deal' || m.kind === 'review') : all;
+  const key = JSON.stringify(list);
+  if (drawn.messages === key) return;
+  drawn.messages = key;
+  $('quiet').hidden = list.length > 0;
+  $('quiet').textContent = all.length ? 'No deals or review items yet.' : 'Nothing yet. Press Start scanning.';
+  $('messages').replaceChildren(...list.map(m => {
+    const li = node('li', m.kind);
+    li.append(node('time', '', m.time), node('span', 'tag', m.kind), node('span', 'text', m.text),
+              m.url ? link(m.url, 'Open ↗') : '');
+    return li;
+  }));
+}
+
+function drawDeals() {
+  const key = JSON.stringify(state.deals);
+  if (drawn.deals === key) return;
+  drawn.deals = key;
+  $('none').hidden = state.deals.length > 0;
+  $('deals').replaceChildren(...state.deals.map(d => {
+    const row = node('tr');
+    row.append(node('td', '', d.time), node('td', '', link(d.url, d.name)), node('td', 'num', '€' + d.price.toFixed(2)),
+               node('td', 'num', d.discount + '%'), node('td', '', d.market), node('td', '', d.hold));
+    return row;
+  }));
 }
 
 function show(s) {
   const now = s.running.version + ' ' + s.running.commit;
   if (loaded && loaded !== now) return location.reload();
   loaded = now;
+  state = s;
   const busy = s.mode !== 'idle';
-  const u = s.update;
-  const says = {current:'up to date', available:'new version available' + (u.behind ? ' (' + u.behind + ' change' + (u.behind === 1 ? '' : 's') + ')' : ''), checking:'checking...', unknown:''}[u.state];
-  $('version').textContent = ['Version ' + s.running.version + (s.running.commit ? ' (' + s.running.commit + ')' : ''), says, u.note].filter(Boolean).join(' · ');
-  $('update').disabled = busy || u.state !== 'available';
-  $('update').title = busy && u.state === 'available' ? 'Stop scanning first' : '';
-  $('mode').textContent = s.stopping ? 'stopping...' : s.mode;
+  $('mode').textContent = s.stopping ? 'stopping' : s.mode;
+  $('mode_dot').className = 'dot' + (busy ? ' green' : '');
+
+  const u = s.update, found = u.state === 'available';
+  $('version').textContent = 'Version ' + s.running.version + (s.running.commit ? ' (' + s.running.commit + ')' : '');
+  const says = found ? 'Updated version found' + (u.behind ? ' (' + u.behind + ' change' + (u.behind === 1 ? '' : 's') + ')' : '') + (busy ? '. Stop scanning to install it.' : '')
+    : u.state === 'current' ? 'Up to date' : u.state === 'checking' ? 'Checking for updates...' : '';
+  $('update_text').textContent = [says, u.note, u.checked ? 'checked ' + clock(u.checked) : ''].filter(Boolean).join(' · ');
+  $('updatebar').className = found ? 'found' : '';
+  $('update').disabled = busy || !found;
+
   $('start').disabled = busy || dirty;
   $('start').title = dirty ? 'Save the criteria first' : '';
   $('stop').disabled = s.mode !== 'scanning' || s.stopping;
   $('fields').disabled = busy;
-  $('locked').textContent = busy ? '(locked while running)' : '';
+  $('locked').textContent = busy ? 'locked while running' : '';
   for (const b of document.querySelectorAll('[data-login]')) b.disabled = busy;
+  $('auth_check').disabled = busy;
   $('login_done').hidden = s.mode !== 'login';
   if (s.error) $('error').textContent = s.error;
   if (!dirty) fill(s.config);
+
   const signed = s.auth.signed_in;
   $('auth_text').textContent = signed === true ? 'signed in' : signed === false ? 'not signed in' : 'not checked yet';
-  $('auth_dot').style.color = signed === true ? '#2f9e44' : signed === false ? '#d9480f' : '#888';
-  $('auth_when').textContent = s.auth.checked ? '(checked ' + new Date(s.auth.checked * 1000).toLocaleTimeString() + ')' : '';
-  $('auth_check').disabled = busy;
+  $('auth_dot').className = 'dot' + (signed === true ? ' green' : signed === false ? ' red' : '');
+  $('auth_when').textContent = s.auth.checked ? 'checked ' + clock(s.auth.checked) : '';
   $('auth_warning').hidden = !(s.config.hold.enabled && signed === false);
-  for (const m of ['skinbaron','skinport']) $('st_' + m).textContent = s.status[m];
-  $('counts').textContent = Object.entries(s.counts).map(([k,v]) => k + ': ' + v).join(' · ') + ' · active holds: ' + s.active_holds;
-  $('none').hidden = s.deals.length > 0;
-  const body = $('deals');
-  body.replaceChildren();
-  for (const d of s.deals) {
-    const row = body.insertRow();
-    cell(row, d.time);
-    let item = d.name;
-    if (/^https:\/\/(skinbaron\.de|skinport\.com)\//.test(d.url)) {
-      item = document.createElement('a');
-      item.href = d.url; item.target = '_blank'; item.rel = 'noreferrer'; item.textContent = d.name;
-    }
-    cell(row, item);
-    cell(row, '€' + d.price.toFixed(2));
-    cell(row, d.discount + '%');
-    cell(row, d.market);
-    cell(row, d.hold);
+
+  for (const m of ['skinbaron','skinport']) {
+    const text = s.status[m];
+    $('st_' + m).textContent = text;
+    $('dot_' + m).className = 'dot' + (/could not|Backing off|disconnected/.test(text) ? ' red' : text === 'off' ? '' : ' green');
   }
-  $('messages').textContent = s.messages.join('\n');
+  $('n_deals').textContent = s.counts['matches'];
+  $('n_review').textContent = s.counts['to review'];
+  $('n_sb').textContent = s.counts['skinbaron offers'];
+  $('n_sp').textContent = s.counts['skinport listings'];
+  $('n_holds').textContent = s.active_holds;
+  drawMessages();
+  drawDeals();
 }
 
 async function refresh() {
@@ -200,18 +321,20 @@ async function refresh() {
     if (r.ok) show(s); else $('error').textContent = s.error;
   } catch {
     $('mode').textContent = 'not running (start run.sh or run.bat again)';
+    $('mode_dot').className = 'dot red';
   }
 }
 
-$('form').addEventListener('input', () => { dirty = true; $('saved').textContent = 'unsaved'; $('start').disabled = true; });
+$('form').addEventListener('input', () => { dirty = true; $('saved').textContent = 'unsaved changes'; $('start').disabled = true; });
 $('form').addEventListener('submit', async e => {
   e.preventDefault();
   const settings = read();
   dirty = false;
   const ok = await post('/api/config', settings);
-  if (!ok) { dirty = true; }
+  if (!ok) dirty = true;
   $('saved').textContent = ok ? 'saved' : 'not saved';
 });
+$('only').onchange = () => state && drawMessages();
 $('start').onclick = () => post('/api/start');
 $('stop').onclick = () => post('/api/stop');
 $('check').onclick = () => post('/api/update/check');

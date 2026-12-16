@@ -80,6 +80,12 @@ class ZipUpdateTests(unittest.TestCase):
         self.assertEqual((self.root / "mstool" / "__init__.py").read_text(), "new")
         self.assertEqual((self.root / "config.json").read_text(), "mine")
 
+    def test_reads_the_newest_commit(self):
+        body = f"001e# service=git-upload-pack\n0000015b{self.NEW} HEAD\0multi_ack\n".encode()
+        answer = mock.Mock(status_code=200, content=body)
+        with mock.patch.object(updater.requests, "get", return_value=answer):
+            self.assertEqual(updater.latest_commit("someone/MStool"), self.NEW)
+
     def test_rejects_a_bad_download(self):
         for bad in ({"mstool/__init__.py": "x", "../../evil": "x"}, {"other.txt": "x"}):
             with self.assertRaises(ValueError):

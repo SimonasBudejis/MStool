@@ -5,7 +5,7 @@ from unittest import mock
 
 from mstool import browser as browser_module
 from mstool.browser import find_button, login_state, prices_in, read_auth
-from mstool.deals import Deal, matches
+from mstool.deals import Deal, matches, review_reason
 from mstool.skinbaron import parse
 from mstool.skinport import to_deal
 
@@ -26,6 +26,16 @@ class CoreTests(unittest.TestCase):
         self.assertFalse(matches(deal(reference=0), FILTERS))
         sticker = Deal("x", "k", "AK-47 fan", 10, 20, "u", "Sticker")
         self.assertFalse(matches(sticker, {**FILTERS, "exclude": ["Sticker"]}))
+
+    def test_near_misses_need_review(self):
+        f = {**FILTERS, "review_margin": 5}
+        self.assertIn("short", review_reason(deal(price=17.0), f))        # 15% off, wants 20
+        self.assertIn("maximum", review_reason(deal(price=5.0, reference=100), f))
+        self.assertIn("outside", review_reason(deal(price=4.6), f))
+        self.assertIsNone(review_reason(deal(), f))                       # a real match
+        self.assertIsNone(review_reason(deal(price=19.0), f))             # too far off
+        self.assertIsNone(review_reason(deal("AWP", price=17.0), f))      # not wanted
+        self.assertIsNone(review_reason(deal(price=17.0), {**f, "review_margin": 0}))
 
     def test_parsers(self):
         sb = parse({"aggregatedMetaOffers": [{"id": 1, "lowestPrice": 21, "steamMarketPrice": 105.44,

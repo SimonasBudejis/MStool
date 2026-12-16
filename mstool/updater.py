@@ -19,7 +19,7 @@ import requests
 from . import __version__
 from .config import ROOT
 
-CHECK_EVERY = 6 * 60 * 60  # seconds
+CHECK_EVERY = 60  # seconds
 KEEP = {"config.json", "profile", "logs", ".venv", ".git"}  # never written by an update
 
 
@@ -42,12 +42,17 @@ def installed_commit(root=ROOT):
 
 
 def latest_commit(repo):
-    r = requests.get(f"https://api.github.com/repos/{repo}/commits/HEAD",
-                     headers={"Accept": "application/vnd.github+json", "User-Agent": "MStool"}, timeout=20)
-    if r.status_code == 404:
+    """Ask the way 'git ls-remote' does. GitHub's REST API allows only 60
+    anonymous requests an hour, too few for checking every minute."""
+    r = requests.get(f"https://github.com/{repo}.git/info/refs", params={"service": "git-upload-pack"},
+                     headers={"User-Agent": "MStool"}, timeout=20)
+    if r.status_code in (401, 404):
         raise RuntimeError("repository not found (it has to be public)")
     r.raise_for_status()
-    return r.json()["sha"]
+    found = re.search(rb"([0-9a-f]{40}) HEAD\x00", r.content)
+    if not found:
+        raise RuntimeError("unexpected answer from GitHub")
+    return found.group(1).decode()
 
 
 def download(repo, sha):

@@ -6,7 +6,7 @@ import time
 
 from . import config, skinbaron, skinport
 from .browser import Browser, read_auth
-from .deals import matches
+from .deals import matches, review_reason
 
 LOG = config.ROOT / "logs" / "events.jsonl"
 
@@ -24,7 +24,7 @@ class Scanner:
 
     def reset(self):
         self.status = {"skinbaron": "off", "skinport": "off"}
-        self.counts = {"skinport listings": 0, "skinbaron offers": 0, "matches": 0}
+        self.counts = {"skinport listings": 0, "skinbaron offers": 0, "matches": 0, "to review": 0}
         self.deals = []
         self.messages = []
 
@@ -34,7 +34,7 @@ class Scanner:
                 "status": dict(self.status),
                 "counts": dict(self.counts),
                 "deals": [dict(d) for d in reversed(self.deals)],
-                "messages": list(reversed(self.messages)),
+                "messages": [dict(m) for m in reversed(self.messages)],
                 "active_holds": sum(t > time.time() for t in self.holds),
             }
 
@@ -43,17 +43,19 @@ class Scanner:
         with LOG.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"time": round(time.time(), 1), "kind": kind, **data}, ensure_ascii=False) + "\n")
 
-    def say(self, text):
-        line = f"{time.strftime('%H:%M:%S')} {text}"
+    def say(self, text, kind="info", url=""):
+        """kind: info, deal, review, hold, warn or sold. The UI highlights by kind."""
+        now = time.strftime("%H:%M:%S")
         with self.lock:
-            self.messages = (self.messages + [line])[-50:]
+            self.messages = (self.messages + [{"time": now, "kind": kind, "text": text, "url": url}])[-300:]
         if self.echo:
-            print(line, flush=True)
+            label = "" if kind in ("info", "warn") else kind.upper() + " "
+            print(now, label + text, url, flush=True)
 
-    def set_status(self, market, text):
+    def set_status(self, market, text, kind="info"):
         with self.lock:
             self.status[market] = text
-        self.say(f"[{market}] {text}")
+        self.say(f"[{market}] {text}", kind)
         self.log("status", market=market, text=text)
 
     def count(self, name, amount=1):
@@ -64,10 +66,17 @@ class Scanner:
         if deal.key in seen:
             return
         seen.add(deal.key)
+        line = f"[{deal.market}] {deal.name}  €{deal.price:.2f}  -{deal.discount}%"
         if not matches(deal, cfg["filters"]):
+            reason = review_reason(deal, cfg["filters"])
+            if reason:
+                self.count("to review")
+                self.say(f"{line}  ({reason})", "review", deal.url)
+                self.log("review", market=deal.market, name=deal.name, price=deal.price,
+                         discount=deal.discount, url=deal.url, reason=reason)
             return
         self.count("matches")
-        self.say(f"DEAL [{deal.market}] {deal.name}  €{deal.price:.2f}  -{deal.discount}%  {deal.url}")
+        self.say(line, "deal", deal.url)
         row = {"time": time.strftime("%H:%M:%S"), "market": deal.market, "name": deal.name,
                "price": deal.price, "discount": deal.discount, "url": deal.url, "hold": ""}
         with self.lock:
@@ -92,18 +101,19 @@ class Scanner:
             if result == "held" or result.startswith("unconfirmed"):
                 self.holds.append(time.time() + hold["minutes"] * 60)
         row["hold"] = result
-        self.say(f"  hold: {result}")
+        self.say(f"{deal.name}: {result}", "hold", deal.url)
         self.log("hold", url=deal.url, result=result)
 
     def check_login(self, browser):
         try:
             answer = browser.check_login()
         except Exception as e:
-            self.say(f"Sign-in check failed: {type(e).__name__}")
+            self.say(f"Sign-in check failed: {type(e).__name__}", "warn")
             return
         self.say({True: "SkinBaron: signed in",
                   False: "SkinBaron: NOT signed in, so nothing will be held. Stop, sign in, start again."}
-                 .get(answer, "SkinBaron: could not tell whether you are signed in"))
+                 .get(answer, "SkinBaron: could not tell whether you are signed in"),
+                 "info" if answer else "warn")
 
     def run(self, cfg, minutes=0):
         """Blocks until stop_event is set or the time is up."""
@@ -131,21 +141,24 @@ class Scanner:
                                               lambda *e: events.put(e),
                                               lambda t: self.set_status("skinport", t))
                     except Exception as e:
-                        self.set_status("skinport", f"could not connect ({type(e).__name__}), retrying in 5 min")
+                        self.set_status("skinport", f"could not connect ({type(e).__name__}), retrying in 5 min", "warn")
                         next_feed = now + 300
                 if cfg["skinbaron"]["enabled"] and now >= next_poll:
                     try:
                         found = skinbaron.fetch(cfg["skinbaron"]["sort"])
                         self.count("skinbaron offers", len(found))
-                        self.set_status("skinbaron", f"read {len(found)} offers")
                         backoff = 0
+                        before = dict(self.counts)
                         for deal in found:
                             if self.stop_event.is_set():
                                 break
                             self._report(deal, cfg, browser, seen)
+                        self.set_status("skinbaron", f"read {len(found)} offers: "
+                                        f"{self.counts['matches'] - before['matches']} new deals, "
+                                        f"{self.counts['to review'] - before['to review']} new to review")
                     except Exception as e:
                         backoff = min(1800, backoff * 2 or 300)
-                        self.set_status("skinbaron", f"{type(e).__name__}: {e}. Backing off {backoff // 60} min")
+                        self.set_status("skinbaron", f"{type(e).__name__}: {e}. Backing off {backoff // 60} min", "warn")
                     next_poll = time.time() + max(backoff, cfg["skinbaron"]["poll_seconds"])
                 try:
                     kind, asset, deal = events.get(timeout=1)
@@ -159,7 +172,7 @@ class Scanner:
                 elif kind == "sold" and asset in matched:
                     # How long good deals last: the main question for the data test.
                     seconds = round(time.time() - matched.pop(asset))
-                    self.say(f"SOLD [skinport] {deal.name} after {seconds}s")
+                    self.say(f"[skinport] {deal.name} sold after {seconds}s", "sold", deal.url)
                     self.log("sold", name=deal.name, seconds=seconds)
         finally:
             if feed:

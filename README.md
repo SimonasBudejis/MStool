@@ -55,7 +55,8 @@ The repository has to be **public**, so the other person needs no GitHub account
 2. Run `python3 package.py` and send `dist/MStool.zip`.
 3. They unzip it, install Python 3.10+ and run `run.bat` (or `sh run.sh`).
 
-The UI shows the version and checks GitHub at start-up, every 6 hours, and on **Check for updates**.
+The UI shows the version and checks GitHub every 60 seconds (or on **Check now**). When it finds an
+updated version it says so and enables the **Update** button.
 **Update** (only while idle) installs the latest pushed commit and restarts. `config.json`, `profile/`
 and `logs/` are kept; hand edits to program files are overwritten. Files you delete from the
 repository stay behind in an unzipped copy.
@@ -77,6 +78,7 @@ The first run creates `config.json`, which the UI edits. Settings stay fixed dur
 | `filters.min_price`, `max_price` | Price range in euro |
 | `skinbaron.sort` | `BP` best deals (as in the diagram) or `NF` newest first |
 | `skinbaron.poll_seconds` | How often to read the listing. Never below 30 |
+| `filters.review_margin` | Near misses to flag for review, in discount points. `0` turns it off |
 | `hold.enabled` | Off by default. Turn on only after testing by hand (below) |
 | `hold.max_active` | Most items held at once (up to 5) |
 
@@ -94,6 +96,13 @@ The tool clicks "Add to cart" only when the price next to the button equals the 
 Otherwise it leaves the page open for you. It never pays.
 
 If Cloudflare shows a check, the tool waits for you to clear it. It does not try to get around it.
+
+## Reading the Activity list
+
+- **Deal** (green): meets all your criteria.
+- **Review** (amber): a wanted item that narrowly misses: discount up to `review_margin` points short
+  or above your maximum, or price within 10% outside your range. Never held.
+- **Open** goes to the item. **Only deals and review** hides everything else.
 
 ## Data test
 
