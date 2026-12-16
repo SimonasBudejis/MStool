@@ -1,0 +1,51 @@
+import unittest
+
+from mstool.browser import find_button, prices_in
+from mstool.deals import Deal, matches
+from mstool.skinbaron import parse
+from mstool.skinport import to_deal
+
+FILTERS = {"include": ["AK-47"], "exclude": ["Souvenir"], "min_discount": 20,
+           "max_discount": 90, "min_price": 5, "max_price": 500}
+
+
+def deal(name="AK-47 | Redline", price=10.0, reference=20.0):
+    return Deal("x", "k", name, price, reference, "u")
+
+
+class CoreTests(unittest.TestCase):
+    def test_filters(self):
+        self.assertTrue(matches(deal(), FILTERS))
+        self.assertFalse(matches(deal("AWP | Asiimov"), FILTERS))
+        self.assertFalse(matches(deal("Souvenir AK-47"), FILTERS))
+        self.assertFalse(matches(deal(price=19.0), FILTERS))
+        self.assertFalse(matches(deal(reference=0), FILTERS))
+        sticker = Deal("x", "k", "AK-47 fan", 10, 20, "u", "Sticker")
+        self.assertFalse(matches(sticker, {**FILTERS, "exclude": ["Sticker"]}))
+
+    def test_parsers(self):
+        sb = parse({"aggregatedMetaOffers": [{"id": 1, "lowestPrice": 21, "steamMarketPrice": 105.44,
+                    "offerLink": "/offers/show?x=1", "extendedProductInformation": {"localizedName": "A"}}]})
+        self.assertEqual((sb[0].discount, sb[0].url), (80.1, "https://skinbaron.de/en/offers/show?x=1"))
+        sp = to_deal({"marketHashName": "A", "salePrice": 294, "suggestedPrice": 588, "url": "a",
+                      "saleId": 7, "assetId": 3, "version": "default"})
+        self.assertEqual((sp.price, sp.discount, sp.url), (2.94, 50.0, "https://skinport.com/item/a/7"))
+
+    def test_prices(self):
+        self.assertEqual(prices_in("€1,328.96 then 1.328,96 € and €5"), [1328.96, 1328.96, 5.0])
+
+    def test_picks_the_button_beside_the_right_price(self):
+        from playwright.sync_api import sync_playwright
+        card = '<li><div><span>{}</span></div><button onclick="document.title=\'{}\'">Add to cart</button></li>'
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            page.set_content("<ul>" + card.format("€12.00", "a") + card.format("€9.73", "b") + "</ul>")
+            find_button(page, 9.73).click()
+            self.assertEqual(page.title(), "b")
+            self.assertIsNone(find_button(page, 1.00))
+            browser.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

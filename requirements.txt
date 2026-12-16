@@ -1,0 +1,4 @@
+python-socketio[client]>=5.11,<6
+msgpack>=1.0
+requests>=2.31
+playwright>=1.45

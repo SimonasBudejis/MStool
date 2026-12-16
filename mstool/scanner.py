@@ -1,0 +1,153 @@
+"""The scan loop, shared by the command line and the web UI."""
+import json
+import queue
+import threading
+import time
+
+from . import config, skinbaron, skinport
+from .browser import Browser
+from .deals import matches
+
+LOG = config.ROOT / "logs" / "events.jsonl"
+
+
+class Scanner:
+    """One scan at a time. Holds are remembered across stop/start."""
+
+    def __init__(self, echo=True):
+        self.echo = echo
+        self.stop_event = threading.Event()
+        self.lock = threading.Lock()
+        self.holds = []          # expiry time of each active hold
+        self.held_keys = set()   # items tried once are never held again
+        self.reset()
+
+    def reset(self):
+        self.status = {"skinbaron": "off", "skinport": "off"}
+        self.counts = {"skinport listings": 0, "skinbaron offers": 0, "matches": 0}
+        self.deals = []
+        self.messages = []
+
+    def snapshot(self):
+        with self.lock:
+            return {
+                "status": dict(self.status),
+                "counts": dict(self.counts),
+                "deals": [dict(d) for d in reversed(self.deals)],
+                "messages": list(reversed(self.messages)),
+                "active_holds": sum(t > time.time() for t in self.holds),
+            }
+
+    def log(self, kind, **data):
+        LOG.parent.mkdir(exist_ok=True)
+        with LOG.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"time": round(time.time(), 1), "kind": kind, **data}, ensure_ascii=False) + "\n")
+
+    def say(self, text):
+        line = f"{time.strftime('%H:%M:%S')} {text}"
+        with self.lock:
+            self.messages = (self.messages + [line])[-50:]
+        if self.echo:
+            print(line, flush=True)
+
+    def set_status(self, market, text):
+        with self.lock:
+            self.status[market] = text
+        self.say(f"[{market}] {text}")
+        self.log("status", market=market, text=text)
+
+    def count(self, name, amount=1):
+        with self.lock:
+            self.counts[name] += amount
+
+    def _report(self, deal, cfg, browser, seen):
+        if deal.key in seen:
+            return
+        seen.add(deal.key)
+        if not matches(deal, cfg["filters"]):
+            return
+        self.count("matches")
+        self.say(f"DEAL [{deal.market}] {deal.name}  €{deal.price:.2f}  -{deal.discount}%  {deal.url}")
+        row = {"time": time.strftime("%H:%M:%S"), "market": deal.market, "name": deal.name,
+               "price": deal.price, "discount": deal.discount, "url": deal.url, "hold": ""}
+        with self.lock:
+            self.deals = (self.deals + [row])[-200:]
+        self.log("deal", market=deal.market, name=deal.name, price=deal.price,
+                 discount=deal.discount, url=deal.url)
+        hold = cfg["hold"]
+        if not hold["enabled"] or deal.market != "skinbaron" or deal.key in self.held_keys:
+            return
+        self.holds = [t for t in self.holds if t > time.time()]
+        if len(self.holds) >= hold["max_active"]:
+            result = "not held: hold limit reached"
+        else:
+            self.held_keys.add(deal.key)
+            row["hold"] = "trying..."
+            try:
+                result = browser.hold(deal, hold["challenge_wait_seconds"])
+            except Exception as e:
+                result = f"failed: {type(e).__name__}"
+            if result == "held" or result.startswith("unconfirmed"):
+                self.holds.append(time.time() + hold["minutes"] * 60)
+        row["hold"] = result
+        self.say(f"  hold: {result}")
+        self.log("hold", url=deal.url, result=result)
+
+    def run(self, cfg, minutes=0):
+        """Blocks until stop_event is set or the time is up."""
+        self.reset()
+        events = queue.Queue()
+        browser = Browser()  # used only from this thread
+        seen, matched = set(), {}
+        feed = None
+        next_feed = next_poll = 0.0
+        backoff = 0
+        end = time.time() + minutes * 60 if minutes else None
+        for market in self.status:
+            self.status[market] = "starting" if cfg[market]["enabled"] else "off"
+        try:
+            while not self.stop_event.is_set() and (not end or time.time() < end):
+                now = time.time()
+                if cfg["skinport"]["enabled"] and not feed and now >= next_feed:
+                    try:
+                        feed = skinport.start(cfg["skinport"]["currency"],
+                                              lambda *e: events.put(e),
+                                              lambda t: self.set_status("skinport", t))
+                    except Exception as e:
+                        self.set_status("skinport", f"could not connect ({type(e).__name__}), retrying in 5 min")
+                        next_feed = now + 300
+                if cfg["skinbaron"]["enabled"] and now >= next_poll:
+                    try:
+                        found = skinbaron.fetch(cfg["skinbaron"]["sort"])
+                        self.count("skinbaron offers", len(found))
+                        self.set_status("skinbaron", f"read {len(found)} offers")
+                        backoff = 0
+                        for deal in found:
+                            if self.stop_event.is_set():
+                                break
+                            self._report(deal, cfg, browser, seen)
+                    except Exception as e:
+                        backoff = min(1800, backoff * 2 or 300)
+                        self.set_status("skinbaron", f"{type(e).__name__}: {e}. Backing off {backoff // 60} min")
+                    next_poll = time.time() + max(backoff, cfg["skinbaron"]["poll_seconds"])
+                try:
+                    kind, asset, deal = events.get(timeout=1)
+                except queue.Empty:
+                    continue
+                if kind == "listed":
+                    self.count("skinport listings")
+                    self._report(deal, cfg, browser, seen)
+                    if matches(deal, cfg["filters"]):
+                        matched[asset] = time.time()
+                elif kind == "sold" and asset in matched:
+                    # How long good deals last: the main question for the data test.
+                    seconds = round(time.time() - matched.pop(asset))
+                    self.say(f"SOLD [skinport] {deal.name} after {seconds}s")
+                    self.log("sold", name=deal.name, seconds=seconds)
+        finally:
+            if feed:
+                feed.disconnect()
+            browser.close()
+            for market in self.status:
+                self.status[market] = "off"
+            self.say("Stopped. " + ", ".join(f"{k}: {v}" for k, v in self.counts.items()))

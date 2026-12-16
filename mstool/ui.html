@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MStool</title>
+<style>
+  :root { --bg:#f7f6f3; --card:#fff; --text:#1d1b18; --muted:#6d675e; --line:#e2ddd4; --accent:#ff9e43; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --card:#201e1b; --text:#ece8e1; --muted:#9d968b; --line:#35312b; } }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,sans-serif }
+  main { max-width:1100px; margin:0 auto; padding:20px; display:grid; gap:16px; grid-template-columns:320px 1fr }
+  header { grid-column:1/-1; display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+  h1 { font-size:20px; margin:0 auto 0 0 } h2 { font-size:14px; margin:0 0 10px }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; min-width:0 }
+  button { font:inherit; padding:7px 14px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#1d1b18; font-weight:600 }
+  button:disabled { opacity:.45; cursor:default }
+  label { display:block; margin:8px 0 2px; color:var(--muted) }
+  input:not([type=checkbox]), select { width:100%; font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--text) }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:8px }
+  .check { display:flex; gap:8px; align-items:center; color:var(--text) }
+  fieldset { border:0; padding:0; margin:0 }
+  .side, .content { display:grid; gap:16px; align-content:start; min-width:0 }
+  .muted { color:var(--muted) }
+  #updatebar { grid-column:1/-1; display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+  #version { margin-right:auto }
+  #error { grid-column:1/-1; color:#d9480f; font-weight:600 }
+  .scroll { overflow:auto; max-height:480px }
+  table { width:100%; border-collapse:collapse } th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line) }
+  th { color:var(--muted); font-weight:500 } a { color:inherit }
+  pre { margin:0; white-space:pre-wrap; word-break:break-all; font-size:12px; max-height:220px; overflow:auto }
+  @media (max-width:800px) { main { grid-template-columns:1fr } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>MStool</h1>
+    <span id="mode" class="muted">connecting...</span>
+    <button id="start" class="primary">Start scanning</button>
+    <button id="stop">Stop</button>
+  </header>
+  <div id="updatebar">
+    <span id="version" class="muted"></span>
+    <button id="check">Check for updates</button>
+    <button id="update" class="primary" disabled>Update</button>
+  </div>
+  <div id="error" role="alert"></div>
+
+  <div class="side">
+    <section>
+      <h2>Criteria <span id="locked" class="muted"></span></h2>
+      <form id="form"><fieldset id="fields">
+        <label for="include">Skins to look for (comma separated, empty = all)</label><input id="include">
+        <label for="exclude">Skins or types to avoid</label><input id="exclude">
+        <div class="two">
+          <div><label for="min_discount">Min discount %</label><input id="min_discount" type="number" step="any" required></div>
+          <div><label for="max_discount">Max discount %</label><input id="max_discount" type="number" step="any" required></div>
+          <div><label for="min_price">Min price €</label><input id="min_price" type="number" step="any" required></div>
+          <div><label for="max_price">Max price €</label><input id="max_price" type="number" step="any" required></div>
+        </div>
+        <label class="check"><input type="checkbox" id="sb_on"> Scan SkinBaron</label>
+        <label class="check"><input type="checkbox" id="sp_on"> Scan Skinport</label>
+        <div class="two">
+          <div><label for="sort">SkinBaron order</label><select id="sort"><option value="BP">Best deals</option><option value="NF">Newest</option></select></div>
+          <div><label for="poll">Read every (s, min 30)</label><input id="poll" type="number" min="30" required></div>
+        </div>
+        <label class="check"><input type="checkbox" id="hold_on"> Add SkinBaron deals to cart (untested)</label>
+        <label for="max_active">Most items held at once (up to 5)</label><input id="max_active" type="number" min="0" max="5" required>
+        <p><button type="submit">Save criteria</button> <span id="saved" class="muted"></span></p>
+      </fieldset></form>
+    </section>
+    <section>
+      <h2>Sign in</h2>
+      <p class="muted">Opens a separate browser window. You sign in there yourself; this page never sees your password. Only holding needs it.</p>
+      <button data-login="skinbaron">SkinBaron</button> <button data-login="skinport">Skinport</button>
+      <button id="login_done" class="primary" hidden>I'm signed in</button>
+    </section>
+  </div>
+
+  <div class="content">
+    <section>
+      <h2>Status</h2>
+      <div>SkinBaron: <span id="st_skinbaron"></span></div>
+      <div>Skinport: <span id="st_skinport"></span></div>
+      <p class="muted" id="counts"></p>
+    </section>
+    <section>
+      <h2>Matching deals</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Time</th><th>Item</th><th>Price</th><th>Off</th><th>Market</th><th>Hold</th></tr></thead>
+        <tbody id="deals"></tbody>
+      </table></div>
+      <p class="muted" id="none">No matches yet.</p>
+    </section>
+    <section><h2>Activity</h2><pre id="messages"></pre></section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let dirty = false;
+let loaded = null;   // version this page was served by
+
+async function post(path, body) {
+  const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json','X-MStool':'1'}, body:JSON.stringify(body||{})});
+  const data = await r.json();
+  $('error').textContent = r.ok ? '' : data.error;
+  await refresh();
+  return r.ok;
+}
+
+const words = text => text.split(',').map(s => s.trim()).filter(Boolean);
+
+function fill(c) {
+  const f = c.filters;
+  $('include').value = f.include.join(', ');
+  $('exclude').value = f.exclude.join(', ');
+  for (const k of ['min_discount','max_discount','min_price','max_price']) $(k).value = f[k];
+  $('sb_on').checked = c.skinbaron.enabled;
+  $('sp_on').checked = c.skinport.enabled;
+  $('sort').value = c.skinbaron.sort;
+  $('poll').value = c.skinbaron.poll_seconds;
+  $('hold_on').checked = c.hold.enabled;
+  $('max_active').value = c.hold.max_active;
+}
+
+function read() {
+  const n = id => Number($(id).value);
+  return {
+    filters: {include: words($('include').value), exclude: words($('exclude').value),
+      min_discount: n('min_discount'), max_discount: n('max_discount'), min_price: n('min_price'), max_price: n('max_price')},
+    skinbaron: {enabled: $('sb_on').checked, sort: $('sort').value, poll_seconds: n('poll')},
+    skinport: {enabled: $('sp_on').checked},
+    hold: {enabled: $('hold_on').checked, max_active: n('max_active')}
+  };
+}
+
+function cell(row, content) {
+  const td = row.insertCell();
+  td.append(content);
+}
+
+function show(s) {
+  const now = s.running.version + ' ' + s.running.commit;
+  if (loaded && loaded !== now) return location.reload();
+  loaded = now;
+  const busy = s.mode !== 'idle';
+  const u = s.update;
+  const says = {current:'up to date', available:'new version available' + (u.behind ? ' (' + u.behind + ' change' + (u.behind === 1 ? '' : 's') + ')' : ''), checking:'checking...', unknown:''}[u.state];
+  $('version').textContent = ['Version ' + s.running.version + (s.running.commit ? ' (' + s.running.commit + ')' : ''), says, u.note].filter(Boolean).join(' · ');
+  $('update').disabled = busy || u.state !== 'available';
+  $('update').title = busy && u.state === 'available' ? 'Stop scanning first' : '';
+  $('mode').textContent = s.stopping ? 'stopping...' : s.mode;
+  $('start').disabled = busy || dirty;
+  $('start').title = dirty ? 'Save the criteria first' : '';
+  $('stop').disabled = s.mode !== 'scanning' || s.stopping;
+  $('fields').disabled = busy;
+  $('locked').textContent = busy ? '(locked while running)' : '';
+  for (const b of document.querySelectorAll('[data-login]')) b.disabled = busy;
+  $('login_done').hidden = s.mode !== 'login';
+  if (s.error) $('error').textContent = s.error;
+  if (!dirty) fill(s.config);
+  for (const m of ['skinbaron','skinport']) $('st_' + m).textContent = s.status[m];
+  $('counts').textContent = Object.entries(s.counts).map(([k,v]) => k + ': ' + v).join(' · ') + ' · active holds: ' + s.active_holds;
+  $('none').hidden = s.deals.length > 0;
+  const body = $('deals');
+  body.replaceChildren();
+  for (const d of s.deals) {
+    const row = body.insertRow();
+    cell(row, d.time);
+    let item = d.name;
+    if (/^https:\/\/(skinbaron\.de|skinport\.com)\//.test(d.url)) {
+      item = document.createElement('a');
+      item.href = d.url; item.target = '_blank'; item.rel = 'noreferrer'; item.textContent = d.name;
+    }
+    cell(row, item);
+    cell(row, '€' + d.price.toFixed(2));
+    cell(row, d.discount + '%');
+    cell(row, d.market);
+    cell(row, d.hold);
+  }
+  $('messages').textContent = s.messages.join('\n');
+}
+
+async function refresh() {
+  try {
+    const r = await fetch('/api/state');
+    const s = await r.json();
+    if (r.ok) show(s); else $('error').textContent = s.error;
+  } catch {
+    $('mode').textContent = 'not running (start run.sh or run.bat again)';
+  }
+}
+
+$('form').addEventListener('input', () => { dirty = true; $('saved').textContent = 'unsaved'; $('start').disabled = true; });
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const settings = read();
+  dirty = false;
+  const ok = await post('/api/config', settings);
+  if (!ok) { dirty = true; }
+  $('saved').textContent = ok ? 'saved' : 'not saved';
+});
+$('start').onclick = () => post('/api/start');
+$('stop').onclick = () => post('/api/stop');
+$('check').onclick = () => post('/api/update/check');
+$('update').onclick = () => post('/api/update');
+$('login_done').onclick = () => post('/api/login/done');
+for (const b of document.querySelectorAll('[data-login]')) b.onclick = () => post('/api/login', {site: b.dataset.login});
+(async function loop() { await refresh(); setTimeout(loop, 1500); })();
+</script>
+</body>
+</html>

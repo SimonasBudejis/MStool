@@ -1,0 +1,13 @@
+{
+  "filters": {
+    "include": [],
+    "exclude": ["Sticker", "Graffiti", "Container"],
+    "min_discount": 20,
+    "max_discount": 90,
+    "min_price": 5,
+    "max_price": 500
+  },
+  "skinbaron": { "enabled": true, "sort": "BP", "poll_seconds": 60 },
+  "skinport": { "enabled": true, "currency": "EUR" },
+  "hold": { "enabled": false, "max_active": 3, "minutes": 15, "challenge_wait_seconds": 90 }
+}

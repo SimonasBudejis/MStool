@@ -1,0 +1,35 @@
+# Personal data and secrets: never commit
+config.json
+profile/
+logs/
+.env
+.env.*
+*.key
+*.pem
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Built by package.py
+dist/
+build/
+mstool/source.json
+
+# Design screenshot, kept out of the public repository
+MStool*.png
+
+# Editors, tools and operating systems
+.vscode/
+.idea/
+*.swp
+*~
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+desktop.ini
+.directory
