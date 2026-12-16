@@ -39,6 +39,8 @@ and notifications, price check (diagram step 4), CSFloat, CS.MONEY, SkinsMonkey.
 
 ## Findings that shape the code
 
+- On Windows the `mstool` folder can arrive as `MStool`, and Python then reports "No module named
+  mstool". `run.bat` sets `PYTHONCASEOK=1`; keep it.
 - Skinport's feed needs `serializer="msgpack"` and `timestamp_requests=False` (per its docs);
   without the second, Cloudflare returns 403. Prices are in cents. Carted items are not reserved.
 - SkinBaron sign-in: `/api/v2/Authentication/LoginCheck` returns `loggedIn`, asked from a page in
