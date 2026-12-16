@@ -26,6 +26,7 @@ class Scanner:
         self.reported = {}       # item key -> None, in order; already shown, do not repeat
         self.held_keys = set()   # items tried once are never held again
         self.dirty = False
+        self.cursor = 0          # last deeper SkinBaron page read
         self.load_history()
         self.reset()
 
@@ -161,6 +162,53 @@ class Scanner:
                  .get(answer, "SkinBaron: could not tell whether you are signed in"),
                  "info" if answer else "warn")
 
+    def next_pages(self, per_read, depth):
+        """Page 1 every time (that is where new top deals appear), then the next
+        few deeper pages, so the whole depth gets covered over several reads."""
+        pages = [1]
+        cursor = self.cursor
+        while len(pages) < min(per_read, depth):
+            cursor = cursor + 1 if 2 <= cursor + 1 <= depth else 2
+            pages.append(cursor)
+        return pages
+
+    def read_skinbaron(self, cfg, browser, seen):
+        """Read a few pages, three seconds apart, and report as they arrive."""
+        f, sb = cfg["filters"], cfg["skinbaron"]
+        price_range = (round(f["min_price"] * 0.9, 2), round(f["max_price"] * 1.1, 2))
+        before, read = dict(self.counts), 0
+        pages, done = self.next_pages(sb["pages"], sb["depth"]), []
+        for page in pages:
+            if done and self.stop_event.wait(3):
+                break
+            found = skinbaron.fetch(sb["sort"], page, price_range)
+            if not found:
+                self.cursor = 0  # past the last page: start over
+                break
+            done.append(page)
+            if page > 1:
+                self.cursor = page
+            read += len(found)
+            self.count("skinbaron offers", len(found))
+            for deal in found:
+                if self.stop_event.is_set():
+                    break
+                self._report(deal, cfg, browser, seen)
+        self.set_status("skinbaron", f"read {read} items (page {', '.join(map(str, done)) or '-'} of up to {sb['depth']}): {self.counts['matches'] - before['matches']} new deals, "
+                        f"{self.counts['to review'] - before['to review']} new to review")
+
+    def read_skinport_list(self, cfg, browser, seen):
+        """The whole market holds thousands of matches, so report only the biggest discounts."""
+        items = skinport.fetch_items(cfg["skinport"]["currency"])
+        f, best = cfg["filters"], cfg["skinport"]["best"]
+        before = dict(self.counts)
+        ranked = sorted(items, key=lambda d: d.discount, reverse=True)
+        deals = [d for d in ranked if matches(d, f)]
+        for deal in deals[:best] + [d for d in ranked if review_reason(d, f)][:10]:
+            self._report(deal, cfg, browser, seen)
+        self.say(f"[skinport] market list: {len(items)} items, {len(deals)} match, showing the best {min(best, len(deals))} "
+                 f"({self.counts['matches'] - before['matches']} new)")
+
     def run(self, cfg, minutes=0):
         """Blocks until stop_event is set or the time is up."""
         self.reset()
@@ -168,7 +216,7 @@ class Scanner:
         browser = Browser()  # used only from this thread
         seen, matched = set(), {}
         feed = None
-        next_feed = next_poll = 0.0
+        next_feed = next_poll = next_list = 0.0
         backoff = 0
         next_auth = 0.0
         holding = cfg["hold"]["enabled"] and cfg["skinbaron"]["enabled"]
@@ -192,21 +240,19 @@ class Scanner:
                         next_feed = now + 300
                 if cfg["skinbaron"]["enabled"] and now >= next_poll:
                     try:
-                        found = skinbaron.fetch(cfg["skinbaron"]["sort"])
-                        self.count("skinbaron offers", len(found))
+                        self.read_skinbaron(cfg, browser, seen)
                         backoff = 0
-                        before = dict(self.counts)
-                        for deal in found:
-                            if self.stop_event.is_set():
-                                break
-                            self._report(deal, cfg, browser, seen)
-                        self.set_status("skinbaron", f"read {len(found)} offers: "
-                                        f"{self.counts['matches'] - before['matches']} new deals, "
-                                        f"{self.counts['to review'] - before['to review']} new to review")
                     except Exception as e:
                         backoff = min(1800, backoff * 2 or 300)
                         self.set_status("skinbaron", f"{type(e).__name__}: {e}. Backing off {backoff // 60} min", "warn")
                     next_poll = time.time() + max(backoff, cfg["skinbaron"]["poll_seconds"])
+                if cfg["skinport"]["enabled"] and cfg["skinport"]["market_list"] and now >= next_list:
+                    next_list = time.time() + 300
+                    try:
+                        self.read_skinport_list(cfg, browser, seen)
+                    except Exception as e:
+                        next_list = time.time() + 600
+                        self.say(f"[skinport] market list failed ({type(e).__name__}), retrying in 10 min", "warn")
                 try:
                     kind, asset, deal = events.get(timeout=1)
                 except queue.Empty:

@@ -1,4 +1,5 @@
-"""Skinport: the official live sale feed (no login, no polling)."""
+"""Skinport: the official live sale feed, and the official list of everything on sale."""
+import requests
 import socketio
 
 from .deals import Deal
@@ -20,6 +21,47 @@ def to_deal(sale):
         url=url,
         category=sale.get("category") or "",
     )
+
+
+def guess_category(name):
+    """The item list has no type field, so read it off the name for the exclude words."""
+    if name.startswith("Sticker"):
+        return "Sticker"
+    if name.startswith("Sealed Graffiti"):
+        return "Graffiti"
+    if name.endswith((" Case", " Capsule", " Package")):
+        return "Container"
+    return ""
+
+
+def parse_items(items):
+    """One Deal per item in stock: its cheapest offer."""
+    deals = []
+    for i in items:
+        price = i.get("min_price")
+        if not price or not i.get("quantity"):
+            continue
+        name = i["market_hash_name"]
+        if i.get("version"):
+            name += f" [{i['version']}]"
+        deals.append(Deal(
+            market="skinport",
+            key=f"skinport-list:{name}:{price}",
+            name=name,
+            price=price,
+            reference=i.get("suggested_price") or 0,
+            url=i.get("item_page") or i.get("market_page") or "",
+            category=guess_category(i["market_hash_name"]),
+        ))
+    return deals
+
+
+def fetch_items(currency):
+    """Cached by Skinport for 5 minutes and limited to 8 requests per 5 minutes."""
+    r = requests.get("https://api.skinport.com/v1/items", params={"app_id": 730, "currency": currency},
+                     headers={"Accept-Encoding": "br", "User-Agent": "MStool/0.1"}, timeout=60)
+    r.raise_for_status()
+    return parse_items(r.json())
 
 
 def start(currency, on_event, on_status):

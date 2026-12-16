@@ -7,7 +7,7 @@ from mstool import browser as browser_module
 from mstool.browser import find_button, login_state, prices_in, read_auth
 from mstool.deals import Deal, matches, review_reason
 from mstool.skinbaron import parse
-from mstool.skinport import to_deal
+from mstool.skinport import parse_items, to_deal
 
 FILTERS = {"include": ["AK-47"], "exclude": ["Souvenir"], "min_discount": 20,
            "max_discount": 90, "min_price": 5, "max_price": 500}
@@ -59,6 +59,28 @@ class CoreTests(unittest.TestCase):
         self.assertFalse(app.tick())
         app.bye("c")
         self.assertEqual([app.tick() for _ in range(ui.CLOSE_AFTER)][-1], True)
+
+    def test_page_rotation_covers_the_depth(self):
+        from mstool import scanner as s
+        with mock.patch.object(s, "HISTORY", Path("does-not-exist.json")):
+            scan = s.Scanner(echo=False)
+        read = []
+        for _ in range(4):
+            pages = scan.next_pages(3, 6)
+            scan.cursor = pages[-1]
+            read.append(pages)
+        self.assertEqual(read, [[1, 2, 3], [1, 4, 5], [1, 6, 2], [1, 3, 4]])
+        self.assertEqual(scan.next_pages(3, 1), [1])
+
+    def test_skinport_item_list(self):
+        def item(name, price, quantity=1):
+            return {"market_hash_name": name, "min_price": price, "suggested_price": 20,
+                    "quantity": quantity, "item_page": "https://skinport.com/item/a", "version": None}
+
+        deals = parse_items([item("AK-47 | Redline", 10), item("Sticker | X", 10),
+                             item("Fever Case", 10), item("Sold out", None, 0)])
+        self.assertEqual([d.category for d in deals], ["", "Sticker", "Container"])
+        self.assertEqual(deals[0].discount, 50.0)
 
     def test_near_misses_need_review(self):
         f = {**FILTERS, "review_margin": 5}

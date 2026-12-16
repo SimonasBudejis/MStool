@@ -45,5 +45,6 @@ and notifications, price check (diagram step 4), CSFloat, CS.MONEY, SkinsMonkey.
   the saved profile; last answer is kept in `logs/auth.json`.
 - SkinBaron carts hold for 15 minutes (terms of service). No cart API. Offer pages showed a
   Cloudflare check in research. The add-to-cart selector is unverified against the real page.
-- SkinBaron's public listing gives only the first page; extra filter parameters behaved
-  unpredictably. The API with a key is the next step.
+- SkinBaron's public listing pages with `page=` (60 offers a page) and filters with `plb`/`pub`.
+  Skinport `/v1/items` is the whole market, unpaginated, needs brotli.
+- `str=` returned nothing for a skin name, so word filtering stays on our side. The API with a key is the next step.

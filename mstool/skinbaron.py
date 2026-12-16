@@ -31,9 +31,12 @@ def parse(payload):
     return deals
 
 
-def fetch(sort):
-    r = requests.get(URL, params={"appId": 730, "sort": sort, "language": "en"},
-                     headers={"User-Agent": "MStool/0.1"}, timeout=20)
+def fetch(sort, page=1, price_range=None):
+    """One page of the public list (60 offers, grouped by item)."""
+    params = {"appId": 730, "sort": sort, "language": "en", "page": page}
+    if price_range:
+        params["plb"], params["pub"] = price_range
+    r = requests.get(URL, params=params, headers={"User-Agent": "MStool/0.1"}, timeout=20)
     if r.status_code in (403, 429, 503):
         raise Blocked(f"HTTP {r.status_code}" + (" (Cloudflare check)" if r.headers.get("cf-mitigated") else ""))
     r.raise_for_status()

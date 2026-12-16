@@ -132,14 +132,14 @@
       <div><strong>SkinBaron</strong>
         <ul>
           <li>Can try to hold a deal in your cart (15 minutes, per its terms). Needs sign-in. <b>Not yet tried on the real site.</b></li>
-          <li>Reads only the first page of the public list, about 20 to 40 entries, often stickers.</li>
+          <li>Reads page 1 every time and rotates through deeper pages (30 by default), so wide coverage takes several minutes. Not guaranteed to be the whole market.</li>
           <li>It may show a "Just a moment" check. You have to clear it yourself.</li>
         </ul>
       </div>
       <div><strong>Skinport</strong>
         <ul>
           <li><b>No holding:</b> its cart does not reserve items, so someone else can still buy them. You buy by hand.</li>
-          <li>Shows only items listed while a scan is running, so it can be quiet for a while.</li>
+          <li>The live feed shows new listings. The whole-market read (every 5 minutes) shows the biggest matching discounts.</li>
           <li>Discount is against Skinport's suggested price, not the Steam price.</li>
         </ul>
       </div>
@@ -174,6 +174,9 @@
             <label class="field"><span>SkinBaron order</span><select id="sort"><option value="BP">Best deals</option><option value="NF">Newest</option></select></label>
             <label class="field"><span>Read every (sec)</span><input id="poll" type="number" min="30" required></label>
           </div>
+          <label class="field"><span>SkinBaron pages per read (1 to 5)</span><input id="pages" type="number" min="1" max="5" required></label>
+          <label class="field"><span>SkinBaron depth to cycle through (pages)</span><input id="depth" type="number" min="1" max="100" required></label>
+          <label class="check"><input type="checkbox" id="sp_list"> Read Skinport's whole market</label>
           <hr>
           <label class="check"><input type="checkbox" id="hold_on"> Add SkinBaron deals to cart (untested)</label>
           <label class="field"><span>Most items held at once (up to 5)</span><input id="max_active" type="number" min="0" max="5" required></label>
@@ -198,7 +201,7 @@
       <div class="stats">
         <div class="stat"><b id="n_deals">0</b><span>new deals this scan</span></div>
         <div class="stat"><b id="n_review">0</b><span>new to review</span></div>
-        <div class="stat"><b id="n_sb">0</b><span>SkinBaron offers read</span></div>
+        <div class="stat"><b id="n_sb">0</b><span>SkinBaron items read</span></div>
         <div class="stat"><b id="n_sp">0</b><span>Skinport listings seen</span></div>
         <div class="stat"><b id="n_holds">0</b><span>active holds</span></div>
       </div>
@@ -243,6 +246,9 @@ const TIPS = {
   sp_on: 'Listen to Skinport\'s live feed of new listings.',
   sort: 'Which SkinBaron list to read: its biggest discounts, or the newest offers.',
   poll: 'Seconds between SkinBaron reads. At least 30, to avoid being blocked.',
+  pages: 'Pages fetched on each read. Each is 60 offers and one request, so more means a higher chance of being blocked.',
+  depth: 'Every read takes page 1 plus the next deeper pages, working down to this page and starting over. Deeper covers more but takes longer to come round.',
+  sp_list: 'Every 5 minutes, check everything on sale at Skinport and show the biggest discounts that match. The live feed only shows new listings.',
   hold_on: 'Try to put each SkinBaron deal in your cart, which reserves it for 15 minutes. Needs sign-in. Never pays. Not yet tried on the real site.',
   max_active: 'Stop adding to the cart once this many items are being held.'
 };
@@ -318,6 +324,9 @@ function fill(c) {
   $('sp_on').checked = c.skinport.enabled;
   $('sort').value = c.skinbaron.sort;
   $('poll').value = c.skinbaron.poll_seconds;
+  $('pages').value = c.skinbaron.pages;
+  $('depth').value = c.skinbaron.depth;
+  $('sp_list').checked = c.skinport.market_list;
   $('hold_on').checked = c.hold.enabled;
   $('max_active').value = c.hold.max_active;
 }
@@ -328,8 +337,8 @@ function read() {
   for (const k of NUMBERS) filters[k] = n(k);
   return {
     filters,
-    skinbaron: {enabled: $('sb_on').checked, sort: $('sort').value, poll_seconds: n('poll')},
-    skinport: {enabled: $('sp_on').checked},
+    skinbaron: {enabled: $('sb_on').checked, sort: $('sort').value, poll_seconds: n('poll'), pages: n('pages'), depth: n('depth')},
+    skinport: {enabled: $('sp_on').checked, market_list: $('sp_list').checked},
     hold: {enabled: $('hold_on').checked, max_active: n('max_active')}
   };
 }

@@ -40,6 +40,9 @@ def validate(user):
         raise ValueError("config.json: 'skinbaron.sort' must be BP or NF")
     # Floors that keep the scanner polite whatever the file says.
     cfg["skinbaron"]["poll_seconds"] = max(30, cfg["skinbaron"]["poll_seconds"])
+    cfg["skinbaron"]["pages"] = min(5, max(1, int(cfg["skinbaron"]["pages"])))
+    cfg["skinbaron"]["depth"] = min(100, max(1, int(cfg["skinbaron"]["depth"])))
+    cfg["skinport"]["best"] = min(100, max(1, int(cfg["skinport"]["best"])))
     cfg["hold"]["max_active"] = min(5, max(0, cfg["hold"]["max_active"]))
     return cfg
 

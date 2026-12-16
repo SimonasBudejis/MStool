@@ -81,6 +81,8 @@ The first run creates `config.json`, which the UI edits. Settings stay fixed dur
 | `skinbaron.sort` | `BP` best deals (as in the diagram) or `NF` newest first |
 | `skinbaron.poll_seconds` | How often to read the listing. Never below 30 |
 | `filters.review_margin` | Near misses to flag for review, in discount points. `0` turns it off |
+| `skinbaron.pages`, `depth` | Pages per read (1 to 5) and how deep to rotate (up to 100) |
+| `skinport.market_list`, `best` | Read the whole market every 5 minutes; how many of the biggest discounts to show |
 | `hold.enabled` | Off by default. Turn on only after testing by hand (below) |
 | `hold.max_active` | Most items held at once (up to 5) |
 
@@ -114,9 +116,11 @@ look at: how often the sites refused us, and how quickly good deals disappear.
 
 ## Known limits
 
-- SkinBaron reads only the first page of the public listing (about 20 to 40 entries, mostly
-  stickers and charms in today's runs), from an undocumented address that can change.
-  The official API with a key is the proper fix.
+- SkinBaron is read from an undocumented address that can change. Each read takes page 1 plus the
+  next deeper pages (`skinbaron.pages`, `skinbaron.depth`), so wide coverage takes several minutes
+  and may still miss items. The official API with a key is the proper fix.
+- Skinport: the live feed shows new listings; the official item list (every 5 minutes) covers the
+  whole market, one cheapest price per item, and the best `skinport.best` matches are shown.
 - A SkinBaron entry can group several offers; the tool looks at the lowest price.
 - Cloudflare challenged SkinBaron offer pages during research, so holding may need a person.
 - Nothing has been run for longer than a couple of minutes.
