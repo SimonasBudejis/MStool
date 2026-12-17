@@ -1,19 +1,21 @@
 # MStool (market scanning tool)
 
-Watches CS2 skin markets for deals that match your criteria and, on SkinBaron, can try to put
-them in your cart. It is meant to scan, hold and notify. This is an early, technical first step.
+Watches five CS2 skin markets (SkinBaron, Skinport, market.csgo, Avan.Market, Tradeit) for deals that match your criteria and checks each one against the
+Steam price. It never signs in, buys or pays: you buy by hand.
 
 ## Status
 
-| Part | SkinBaron | Skinport |
-|---|---|---|
-| Reading deals | Works (tested 2026-12-16, Linux) | Live feed works (tested 2026-12-16, Linux) |
-| Sign-in | Written, **not tested** with a real account | Written, **not tested** |
-| Web UI | Start, stop, criteria and results work (tested on Linux) | Same |
-| Holding an item | Written, **never tried on the real site** | Not possible: the cart does not reserve |
+| Part | State |
+|---|---|
+| SkinBaron reading | Works (tested 2026-12-17, Linux) |
+| Skinport live feed and whole-market list | Works (tested 2026-12-17, Linux) |
+| market.csgo, Avan.Market, Tradeit | Work (tested and price spot-checked 2026-12-17, Linux) |
+| Steam price check | **Does not work at present:** Steam refused every check from the scanner (429, 2026-12-17) |
+| Web UI | Works (Linux; started on Windows with 0.5.1) |
 
-Not done yet: mobile app notifications, the price check from step 4 of the diagram, other markets.
-**Windows has not been tested.**
+Removed in 0.6.0 at the owner's request: add-to-cart and sign-in, to keep accounts out of it.
+The old `profile/` folder (saved browser session) is no longer used and can be deleted.
+Not done yet: mobile app notifications.
 
 ## Running it
 
@@ -39,16 +41,6 @@ are kept in `logs/history.json` across scans and restarts (delete that file to s
 
 For the terminal only: `./run.sh scan` (`--minutes 30` stops by itself).
 
-The **Sign in** panel shows whether SkinBaron is signed in. It is checked while the sign-in window
-is open, on **Check sign-in now**, and every 10 minutes during a scan with holding on. Nothing is
-held while signed out.
-
-Sign in with the UI buttons, or from the terminal (a browser window opens; you log in yourself, the tool never sees the password):
-
-```bash
-./run.sh login skinbaron
-```
-
 ## Sharing and updates
 
 The repository has to be **public**, so the other person needs no GitHub account or git.
@@ -59,7 +51,7 @@ The repository has to be **public**, so the other person needs no GitHub account
 
 The UI shows the version and checks GitHub every 60 seconds (or on **Check now**). When it finds an
 updated version it says so and enables the **Update** button.
-**Update** (only while idle) installs the latest pushed commit and restarts. `config.json`, `profile/`
+**Update** (only while idle) installs the latest pushed commit and restarts. `config.json`
 and `logs/` are kept; hand edits to program files are overwritten. Files you delete from the
 repository stay behind in an unzipped copy.
 
@@ -82,48 +74,80 @@ The first run creates `config.json`, which the UI edits. Settings stay fixed dur
 | `skinbaron.poll_seconds` | How often to read the listing. Never below 30 |
 | `filters.review_margin` | Near misses to flag for review, in discount points. `0` turns it off |
 | `skinbaron.pages`, `depth` | Pages per read (1 to 5) and how deep to rotate (up to 100) |
-| `skinport.market_list`, `best` | Read the whole market every 5 minutes; how many of the biggest discounts to show |
-| `hold.enabled` | Off by default. Turn on only after testing by hand (below) |
-| `hold.max_active` | Most items held at once (up to 5) |
+| `skinport.market_list`, `best` | Read the whole market every 5 minutes; how many of the biggest discounts to show (up to 500) |
+| `marketcsgo.every_seconds`, `best` | How often to read its whole price list (never below 60); biggest discounts to show |
+| `avan.every_seconds`, `pages`, `depth` | How often; pages per read (56 items each); how deep to rotate (up to 50) |
+| `tradeit.every_seconds`, `pages`, `depth` | How often; pages per read (up to 200 items each); how deep to rotate |
+| `steam.enabled` | Check every green deal against Steam |
+| `steam.min_sales` | With fewer Steam sales in 24 hours than this (3), the deal is kept as "not checked" |
+| `steam.reject_percent` | Remove the deal if the median is at least this much below the site's price (20) |
+| `steam.delay_seconds` | Wait between Steam requests, never below 5 |
 
 "Discount" is measured against the Steam price SkinBaron shows, and against Skinport's suggested
-price. The two are not the same yardstick.
+price. The two are not the same yardstick. Avan shows its own Steam price; market.csgo and Tradeit
+show none, so theirs is against Skinport's suggested price. The Steam check is a separate, stricter step.
 
-## Before turning on holding
+## Steam price check
 
-1. Sign in with `login skinbaron`.
-2. Add a cheap item to the cart by hand. Check from a second account that it cannot be bought.
-3. Check it is released after 15 minutes.
-4. Set `hold.enabled` to `true` and watch the first few holds in the browser window.
-
-The tool clicks "Add to cart" only when the price next to the button equals the price it found.
-Otherwise it leaves the page open for you. It never pays.
-
-If Cloudflare shows a check, the tool waits for you to clear it. It does not try to get around it.
+- Uses `market/priceoverview`, without signing in: median price and number sold in the last 24
+  hours. The owner asked for the average of the last 10 sales; that history is on the listing page,
+  which Steam refused to this tool (429) while a browser could open it, so the owner chose the median.
+- A rejected deal disappears from the activity and table and is written to
+  `logs/blacklist.json`, so that listing never comes back. A cheaper relisting is a new deal.
+- Not checked, and kept: any Doppler, items with too few sales in 24 hours, and items whose Steam
+  name cannot be worked out.
+- Checks run only while scanning, newest deals first.
+- **Open problem (2026-12-17):** both the listing page and `priceoverview` answer the tool with 429,
+  including after a 10-minute pause. Single requests by other clients got through. Accepted as a
+  limitation for now; the owner will discuss with the friend. Plain (undisguised) Playwright on the
+  listing page is an untested option.
 
 ## Reading the Activity list
 
 - **Deal** (green): meets all your criteria.
 - **Review** (amber): a wanted item that narrowly misses: discount up to `review_margin` points short
-  or above your maximum, or price within 10% outside your range. Never held.
+  or above your maximum, or price within 10% outside your range. Not checked against Steam.
 - **Open** goes to the item. **Only deals and review** hides everything else.
 
 ## Data test
 
-Every deal, hold and error goes to `logs/events.jsonl`. When a matching Skinport item sells, the
+Every deal, rejection and error goes to `logs/events.jsonl`. When a matching Skinport item sells, the
 log records how many seconds it lasted (only while the scan keeps running). Run it for a week and
 look at: how often the sites refused us, and how quickly good deals disappear.
 
 ## Known limits
 
 - SkinBaron is read from an undocumented address that can change. Each read takes page 1 plus the
-  next deeper pages (`skinbaron.pages`, `skinbaron.depth`), so wide coverage takes several minutes
-  and may still miss items. The official API with a key is the proper fix.
-- Skinport: the live feed shows new listings; the official item list (every 5 minutes) covers the
-  whole market, one cheapest price per item, and the best `skinport.best` matches are shown.
+  next deeper pages (`skinbaron.pages`, `skinbaron.depth`). The public list goes past page 150, so
+  the default depth of 30 covers only its top part.
+- market.csgo: its whole list is read; only the best `best` matches are shown. A few hundred
+  items have no Skinport price to compare with and can never match. Link goes to a name search.
+- Avan.Market: most profitable first, but its list stops at 50 pages (2,800 of about 15,000 items
+  in the test). Its price filter is loose; the tool filters again itself.
+- Tradeit: entries are groups; the price is the group's cash (`storePrice`) "from" price.
+- Avan and Tradeit price in dollars, converted with the European Central Bank's daily rate. The
+  site's own euro price can differ by several percent.
+- The three newer lists are undocumented (market.csgo's price file aside) and can change.
 - A SkinBaron entry can group several offers; the tool looks at the lowest price.
-- Cloudflare challenged SkinBaron offer pages during research, so holding may need a person.
-- Nothing has been run for longer than a couple of minutes.
+- Skinport: the live feed comes in bursts and shows new listings only. The item list covers the
+  whole market, one cheapest price per item; only the best `skinport.best` matches are listed.
+- Steam checks are one every few seconds, far slower than deals arrive. On "too many requests" they
+  pause for 10 minutes, doubling up to an hour.
+- Float, stickers, patterns, trade locks and payment fees are not taken into account.
+- The activity and deal table keep the latest 1000 deals.
+- Nothing has been run for longer than a few minutes.
+
+## Markets looked at on 2026-12-17
+
+| Site | Result |
+|---|---|
+| [market.csgo](https://market.csgo.com) | Added: price list `/api/v2/prices/EUR.json` |
+| [Avan.Market](https://avan.market) | Added: catalog JSON. No terms page found |
+| [Tradeit.gg](https://tradeit.gg) | Added: store inventory JSON. No bot clause seen in a keyword look at its [terms](https://tradeit.gg/tos) |
+| [DMarket](https://dmarket.com) | Not added: needs an account API key |
+| SkinsMonkey | Left out: its server answers "Please do not scrape the inventory" and threatens suspension; robots.txt disallows `/api` |
+| CSFloat | Left out: listings need a sign-in, and its terms ban bots |
+| CS.MONEY | Left out: terms ban automated access; bot check seen earlier |
 
 ## Research findings (2026-12-16)
 
@@ -136,7 +160,7 @@ From public docs, terms and single test requests. Check again before relying on 
 | CSFloat | API with login or key | [Bans bots and scraping](https://csfloat.com/legal/terms-of-service) | Unconfirmed | Ask them first |
 | CS.MONEY | No public API found; page returned a Cloudflare check | [Bans automated access](https://cs.money/tos/) (from a search excerpt) | Unconfirmed | Leave out |
 | SkinsMonkey | No public API found | No bot clause found; bans VPNs and proxies, mentions "utility program" | Unconfirmed | Item-for-item trades, low priority |
-| Steam | Unofficial price endpoint | [Bans all scripts and bots](https://store.steampowered.com/subscriber_agreement/) | Not needed | Do not automate with a real account |
+| Steam | Price endpoint (24-hour median) | [Bans all scripts and bots](https://store.steampowered.com/subscriber_agreement/) | Not needed | Anonymous only, never with an account |
 
 - **SkinBaron API:** endpoints include `Search`, `NewestItems`, `BestDeals`, `BuyItems` (spends account
   balance) and `GetNewestSales30Days`. No add-to-cart call. Sources differ on whether a key needs

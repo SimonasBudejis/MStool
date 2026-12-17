@@ -10,5 +10,8 @@
   },
   "skinbaron": { "enabled": true, "sort": "BP", "poll_seconds": 60, "pages": 3, "depth": 30 },
   "skinport": { "enabled": true, "currency": "EUR", "market_list": true, "best": 50 },
-  "hold": { "enabled": false, "max_active": 3, "minutes": 15, "challenge_wait_seconds": 90 }
+  "marketcsgo": { "enabled": true, "every_seconds": 300, "best": 50 },
+  "avan": { "enabled": true, "every_seconds": 120, "pages": 3, "depth": 20 },
+  "tradeit": { "enabled": true, "every_seconds": 120, "pages": 2, "depth": 20 },
+  "steam": { "enabled": true, "min_sales": 3, "reject_percent": 20, "delay_seconds": 8 }
 }

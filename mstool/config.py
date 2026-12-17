@@ -35,15 +35,27 @@ def validate(user):
     """Check settings against the example file and apply the safety floors."""
     if not isinstance(user, dict):
         raise ValueError("config.json: expected an object")
+    user = {k: v for k, v in user.items() if k != "hold"}   # removed in 0.6.0, still in old files
     cfg = _merge(defaults(), user)
     if cfg["skinbaron"]["sort"] not in ("BP", "NF"):
         raise ValueError("config.json: 'skinbaron.sort' must be BP or NF")
     # Floors that keep the scanner polite whatever the file says.
     cfg["skinbaron"]["poll_seconds"] = max(30, cfg["skinbaron"]["poll_seconds"])
     cfg["skinbaron"]["pages"] = min(5, max(1, int(cfg["skinbaron"]["pages"])))
-    cfg["skinbaron"]["depth"] = min(100, max(1, int(cfg["skinbaron"]["depth"])))
-    cfg["skinport"]["best"] = min(100, max(1, int(cfg["skinport"]["best"])))
-    cfg["hold"]["max_active"] = min(5, max(0, cfg["hold"]["max_active"]))
+    cfg["skinbaron"]["depth"] = min(300, max(1, int(cfg["skinbaron"]["depth"])))
+    cfg["skinport"]["best"] = min(500, max(1, int(cfg["skinport"]["best"])))
+    for name in ("marketcsgo", "avan", "tradeit"):
+        m = cfg[name]
+        m["every_seconds"] = max(60, m["every_seconds"])
+        if "best" in m:
+            m["best"] = min(500, max(1, int(m["best"])))
+        else:
+            m["pages"] = min(5, max(1, int(m["pages"])))
+            m["depth"] = min(50 if name == "avan" else 300, max(1, int(m["depth"])))
+    st = cfg["steam"]
+    st["min_sales"] = min(1000, max(1, int(st["min_sales"])))
+    st["reject_percent"] = min(90, max(0, st["reject_percent"]))
+    st["delay_seconds"] = max(5, st["delay_seconds"])
     return cfg
 
 

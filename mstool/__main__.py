@@ -2,7 +2,6 @@ import argparse
 import sys
 
 from . import config, ui
-from .browser import LOGIN_URLS, Browser
 from .scanner import Scanner
 
 
@@ -15,12 +14,9 @@ def main():
     u.add_argument("--no-open", action="store_true", help="do not open a browser tab")
     s = sub.add_parser("scan", help="watch the markets in the terminal")
     s.add_argument("--minutes", type=float, default=0, help="stop after this long")
-    sub.add_parser("login", help="sign in and save the session").add_argument("site", choices=LOGIN_URLS)
     args = parser.parse_args()
     try:
-        if args.command == "login":
-            Browser().login(args.site)
-        elif args.command == "scan":
+        if args.command == "scan":
             try:
                 Scanner().run(config.load(), args.minutes)
             except KeyboardInterrupt:

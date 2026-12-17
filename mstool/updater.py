@@ -170,7 +170,6 @@ def apply(root=ROOT):
     if requirements.exists() and requirements.read_bytes() != before:
         try:
             subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(requirements)], check=True)
-            subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=True)
         except subprocess.CalledProcessError:
             (root / ".venv" / ".ready").unlink(missing_ok=True)  # the launcher retries next start
             raise ValueError("Code updated, but installing libraries failed. Close MStool and start it again.")

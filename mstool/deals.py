@@ -4,12 +4,13 @@ from dataclasses import dataclass
 @dataclass
 class Deal:
     market: str
-    key: str          # stable id, used to avoid reporting or holding twice
+    key: str          # stable id, used to avoid reporting twice
     name: str
     price: float
     reference: float  # the price the discount is measured against
     url: str
     category: str = ""  # e.g. Knife, Sticker, Container
+    steam_name: str = ""  # the exact name Steam sells it under, if the site tells us
 
     @property
     def discount(self):

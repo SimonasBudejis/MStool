@@ -55,10 +55,8 @@
   .check input { width:16px; height:16px; margin:0; accent-color:var(--accent); flex:none }
   hr { width:100%; margin:2px 0; border:0; border-top:1px solid var(--line) }
   .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
-  .site { display:grid; grid-template-columns:8px 80px minmax(0,1fr); align-items:center; gap:10px; padding:5px 0 }
-  .buttons { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px }
-  .buttons .wide { grid-column:1/-1 }
-  .buttons button { padding:0 6px; white-space:nowrap; font-size:13px }
+  .site { display:grid; grid-template-columns:8px 92px minmax(0,1fr); align-items:center; gap:10px; padding:5px 0 }
+
 
   .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(112px,1fr)); gap:12px }
   .stat { background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); padding:12px 16px }
@@ -79,7 +77,7 @@
   .tag { font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted) }
   li.deal { border-left-color:var(--green) !important; background:color-mix(in srgb, var(--green) 13%, transparent) } li.deal .tag { color:var(--green) }
   li.review { border-left-color:var(--amber) !important; background:color-mix(in srgb, var(--amber) 13%, transparent) } li.review .tag { color:var(--amber) }
-  li.hold { border-left-color:var(--blue) !important } li.hold .tag { color:var(--blue) }
+  .steam { display:block; font-size:12px; color:var(--muted); font-weight:600 } .steam.ok { color:var(--green) }
   li.warn { border-left-color:var(--red) !important } li.warn .tag { color:var(--red) }
   li a { font-weight:600; white-space:nowrap }
 
@@ -98,6 +96,10 @@
   .two > :nth-child(even) .bubble { left:auto; right:0 }
   .tip:hover + .bubble, .tip:focus + .bubble, .bubble:hover { visibility:visible; opacity:1 }
 
+  #changelog { margin-bottom:16px; padding:10px 14px; border:1px solid var(--line); border-radius:12px; background:var(--card) }
+  #changelog summary { cursor:pointer; font-weight:600 }
+  #changelog .entries { max-height:260px; overflow:auto; margin-top:8px; display:grid; gap:8px }
+  #changelog ul { margin:4px 0 0; padding-left:18px; color:var(--muted) }
   #limits { margin-bottom:16px; padding:10px 14px; border:1px solid var(--line); border-radius:12px; background:var(--card) }
   #limits summary { cursor:pointer; font-weight:600 }
   #limits .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:4px 24px; margin-top:8px }
@@ -127,27 +129,76 @@
     <button id="update" class="primary" disabled>Update</button>
   </div>
   <details id="limits" open>
-    <summary>What works and what does not</summary>
+    <summary>Limitations: read before buying</summary>
     <div class="cols">
-      <div><strong>SkinBaron</strong>
+      <div><strong>Before you buy</strong>
         <ul>
-          <li>Can try to hold a deal in your cart (15 minutes, per its terms). Needs sign-in. <b>Not yet tried on the real site.</b></li>
-          <li>Reads page 1 every time and rotates through deeper pages (30 by default), so wide coverage takes several minutes. Not guaranteed to be the whole market.</li>
-          <li>It may show a "Just a moment" check. You have to clear it yourself.</li>
+          <li><b>Steam currently refuses the price check (tested 2026-12-17), so treat green deals as unverified.</b></li>
+          <li><b>A green deal is not proven until it shows a Steam price.</b> "Checking" and "not checked" mean unverified.</li>
+          <li>It may already be sold, or the price may have changed. Check the price on the site.</li>
+          <li>Float, stickers and patterns are ignored.</li>
+          <li>Some items are trade-locked for days after you buy. Deposit and payment fees are not included.</li>
+          <li>The tool never signs in, buys, pays or reserves anything. No phone notifications yet.</li>
         </ul>
       </div>
-      <div><strong>Skinport</strong>
+      <div><strong>Steam check</strong>
         <ul>
-          <li><b>No holding:</b> its cart does not reserve items, so someone else can still buy them. You buy by hand.</li>
-          <li>The live feed shows new listings. The whole-market read (every 5 minutes) shows the biggest matching discounts.</li>
-          <li>Discount is against Skinport's suggested price, not the Steam price.</li>
+          <li>Uses the median of the last 24 hours, not a list of the latest sales.</li>
+          <li>One check every few seconds, a few hundred an hour at most. A busy scan finds deals much faster than that. Raise the minimum discount or price to keep up.</li>
+          <li>Doppler knives and items with very few sales cannot be checked.</li>
+          <li><b>Steam refused every check from the scanner in testing.</b> Checks pause for 10 to 60 minutes and retry; nothing is removed while they fail.</li>
+          <li>Only green deals are checked, not review items. It runs only while scanning.</li>
+          <li>A rejected listing is blacklisted at that price. A cheaper relisting is checked again.</li>
         </ul>
       </div>
-      <div><strong>This tool</strong>
+      <div><strong>What gets scanned</strong>
         <ul>
-          <li>Closing this page stops the tool, including a running scan.</li>
-          <li>It never buys or pays. No phone notifications yet.</li>
+          <li>SkinBaron: page 1 plus a rotating slice of deeper pages, not the whole market.</li>
+          <li>Skinport and market.csgo: whole list, cheapest price per item, only the biggest discounts shown.</li>
+          <li>Avan: most profitable first, at most 50 pages, a small part of its market.</li>
+          <li>Tradeit: rotating pages; the price is the lowest in a group of the same item.</li>
+          <li>SkinsMonkey, CSFloat, CS.MONEY and DMarket are not scanned: they forbid it or need an account.</li>
         </ul>
+      </div>
+      <div><strong>Prices and discounts</strong>
+        <ul>
+          <li>SkinBaron and Avan compare with their own Steam price; Skinport, market.csgo and Tradeit with Skinport's suggested price. These are not the same, and can be far off for rare items.</li>
+          <li>Avan and Tradeit are converted from dollars, so your price in euro may differ by a few percent.</li>
+          <li>The sites' data is mostly undocumented and can change or stop working without notice.</li>
+        </ul>
+      </div>
+      <div><strong>Running it</strong>
+        <ul>
+          <li>Closing this page stops the tool and the scan.</li>
+          <li>The list keeps the latest 1000 deals.</li>
+          <li>Not yet run for hours at a time.</li>
+        </ul>
+      </div>
+    </div>
+  </details>
+  <details id="changelog">
+    <summary>What's new</summary>
+    <div class="entries">
+      <div><strong>0.6.0</strong> <span class="muted">Steam price check, and wider SkinBaron results</span>
+        <ul><li>Every green deal is compared with the Steam median price of the last 24 hours; bad ones are removed and blacklisted. Steam currently refuses these requests.</li><li>SkinBaron: single offers were being skipped, so knives, gloves and weapons now show up.</li><li>New markets: market.csgo, Avan.Market and Tradeit.</li><li>Cart adds and sign-in removed.</li><li>This changelog.</li></ul>
+      </div>
+      <div><strong>0.5.1</strong> <span class="muted">Windows fix</span>
+        <ul><li>Starts even if the code folder's capital letters changed.</li></ul>
+      </div>
+      <div><strong>0.5.0</strong> <span class="muted">Wider scanning</span>
+        <ul><li>SkinBaron: rotates through deeper pages.</li><li>Skinport: reads the whole market, not only new listings.</li></ul>
+      </div>
+      <div><strong>0.4.0</strong> <span class="muted">Tidier running</span>
+        <ul><li>Closing the page stops the tool; starting again replaces the old copy.</li><li>Activity and deals are kept between runs.</li><li>Limitations panel.</li></ul>
+      </div>
+      <div><strong>0.3.0</strong> <span class="muted">Easier to read</span>
+        <ul><li>Deals and near misses highlighted, with links.</li><li>Automatic update checks, tooltips and a new look.</li></ul>
+      </div>
+      <div><strong>0.2.0</strong> <span class="muted">Sign-in status</span>
+        <ul><li>Showed whether SkinBaron was signed in.</li></ul>
+      </div>
+      <div><strong>0.1.0</strong> <span class="muted">First version</span>
+        <ul><li>SkinBaron and Skinport scanning with a web page and self-update.</li></ul>
       </div>
     </div>
   </details>
@@ -175,25 +226,37 @@
             <label class="field"><span>Read every (sec)</span><input id="poll" type="number" min="30" required></label>
           </div>
           <label class="field"><span>SkinBaron pages per read (1 to 5)</span><input id="pages" type="number" min="1" max="5" required></label>
-          <label class="field"><span>SkinBaron depth to cycle through (pages)</span><input id="depth" type="number" min="1" max="100" required></label>
+          <label class="field"><span>SkinBaron depth to cycle through (pages)</span><input id="depth" type="number" min="1" max="300" required></label>
           <label class="check"><input type="checkbox" id="sp_list"> Read Skinport's whole market</label>
+          <label class="field"><span>Biggest Skinport discounts to list</span><input id="best" type="number" min="1" max="500" required></label>
           <hr>
-          <label class="check"><input type="checkbox" id="hold_on"> Add SkinBaron deals to cart (untested)</label>
-          <label class="field"><span>Most items held at once (up to 5)</span><input id="max_active" type="number" min="0" max="5" required></label>
+          <hr>
+          <label class="check"><input type="checkbox" id="mc_on"> Scan market.csgo</label>
+          <div class="two">
+            <label class="field"><span>market.csgo every (sec)</span><input id="mc_every" type="number" min="60" required></label>
+            <label class="field"><span>Biggest discounts to list</span><input id="mc_best" type="number" min="1" max="500" required></label>
+          </div>
+          <label class="check"><input type="checkbox" id="av_on"> Scan Avan.Market</label>
+          <div class="two">
+            <label class="field"><span>Avan every (sec)</span><input id="av_every" type="number" min="60" required></label>
+            <label class="field"><span>Pages per read</span><input id="av_pages" type="number" min="1" max="5" required></label>
+            <label class="field"><span>Avan depth (pages)</span><input id="av_depth" type="number" min="1" max="50" required></label>
+          </div>
+          <label class="check"><input type="checkbox" id="ti_on"> Scan Tradeit</label>
+          <div class="two">
+            <label class="field"><span>Tradeit every (sec)</span><input id="ti_every" type="number" min="60" required></label>
+            <label class="field"><span>Pages per read</span><input id="ti_pages" type="number" min="1" max="5" required></label>
+            <label class="field"><span>Tradeit depth (pages)</span><input id="ti_depth" type="number" min="1" max="300" required></label>
+          </div>
+          <hr>
+          <label class="check"><input type="checkbox" id="steam_on"> Check deals against Steam</label>
+          <div class="two">
+            <label class="field"><span>Fewest sales in 24 h to judge</span><input id="min_sales" type="number" min="1" max="1000" required></label>
+            <label class="field"><span>Remove if Steam is lower by %</span><input id="reject_percent" type="number" min="0" max="90" step="any" required></label>
+            <label class="field"><span>Seconds between checks</span><input id="delay_seconds" type="number" min="5" step="any" required></label>
+          </div>
           <div class="row"><button type="submit">Save criteria</button><span id="saved" class="muted"></span></div>
         </fieldset></form>
-      </section>
-      <section>
-        <div class="head"><h2>Sign-in</h2><span id="auth_when" class="muted"></span></div>
-        <div class="site"><span class="dot" id="auth_dot"></span><strong>SkinBaron</strong><span id="auth_text">not checked yet</span></div>
-        <div class="site"><span class="dot yellow"></span><strong>Skinport</strong><span>sign-in not needed</span></div>
-        <p class="muted">Sign-in opens a separate browser window. You log in there yourself.</p>
-        <div class="buttons">
-          <button data-login="skinbaron">Sign in SkinBaron</button>
-          <button data-login="skinport">Sign in Skinport</button>
-          <button id="auth_check" class="wide">Check sign-in now</button>
-          <button id="login_done" class="primary wide" hidden>I'm signed in</button>
-        </div>
       </section>
     </div>
 
@@ -201,15 +264,18 @@
       <div class="stats">
         <div class="stat"><b id="n_deals">0</b><span>new deals this scan</span></div>
         <div class="stat"><b id="n_review">0</b><span>new to review</span></div>
-        <div class="stat"><b id="n_sb">0</b><span>SkinBaron items read</span></div>
-        <div class="stat"><b id="n_sp">0</b><span>Skinport listings seen</span></div>
-        <div class="stat"><b id="n_holds">0</b><span>active holds</span></div>
+        <div class="stat"><b id="n_read">0</b><span>items read</span></div>
+        <div class="stat"><b id="n_sp">0</b><span>new Skinport listings</span></div>
+        <div class="stat"><b id="n_removed">0</b><span>removed by Steam check</span></div>
       </div>
       <section>
         <div class="head"><h2>Markets</h2></div>
         <div class="site"><span class="dot" id="dot_skinbaron"></span><strong>SkinBaron</strong><span id="st_skinbaron"></span></div>
         <div class="site"><span class="dot" id="dot_skinport"></span><strong>Skinport</strong><span id="st_skinport"></span></div>
-        <p class="warning" id="auth_warning" hidden>Cart adds are on, but SkinBaron is not signed in.</p>
+        <div class="site"><span class="dot" id="dot_marketcsgo"></span><strong>market.csgo</strong><span id="st_marketcsgo"></span></div>
+        <div class="site"><span class="dot" id="dot_avan"></span><strong>Avan</strong><span id="st_avan"></span></div>
+        <div class="site"><span class="dot" id="dot_tradeit"></span><strong>Tradeit</strong><span id="st_tradeit"></span></div>
+        <div class="site"><span class="dot" id="dot_steam"></span><strong>Steam</strong><span id="st_steam"></span></div>
       </section>
       <section>
         <div class="head"><h2>Activity</h2><label class="check muted"><input type="checkbox" id="only"> Only deals and review</label></div>
@@ -219,7 +285,7 @@
       <section>
         <div class="head"><h2>Matching deals</h2></div>
         <div class="scroll"><table>
-          <thead><tr><th>Time</th><th>Item</th><th class="num">Price</th><th class="num">Off</th><th>Market</th><th>Hold</th></tr></thead>
+          <thead><tr><th>Time</th><th>Item</th><th class="num">Price</th><th class="num">Off</th><th>Market</th><th class="num">Steam median</th></tr></thead>
           <tbody id="deals"></tbody>
         </table></div>
         <p class="empty" id="none">No matches yet.</p>
@@ -249,8 +315,22 @@ const TIPS = {
   pages: 'Pages fetched on each read. Each is 60 offers and one request, so more means a higher chance of being blocked.',
   depth: 'Every read takes page 1 plus the next deeper pages, working down to this page and starting over. Deeper covers more but takes longer to come round.',
   sp_list: 'Every 5 minutes, check everything on sale at Skinport and show the biggest discounts that match. The live feed only shows new listings.',
-  hold_on: 'Try to put each SkinBaron deal in your cart, which reserves it for 15 minutes. Needs sign-in. Never pays. Not yet tried on the real site.',
-  max_active: 'Stop adding to the cart once this many items are being held.'
+  best: 'Thousands of items can match, so only this many with the biggest discounts are listed from the whole-market read. More means a longer wait for the Steam check.',
+  mc_on: 'Read market.csgo\'s whole price list. It gives no reference price, so discounts are against Skinport\'s suggested price.',
+  mc_every: 'Seconds between reads of the whole list. At least 60.',
+  mc_best: 'Only this many with the biggest discounts are listed from each read.',
+  av_on: 'Read Avan.Market\'s catalog, most profitable first. Discounts are against the Steam price it shows. Dollar prices are converted to euro.',
+  av_every: 'Seconds between Avan reads. At least 60.',
+  av_pages: 'Pages fetched on each read, 56 items each.',
+  av_depth: 'Every read takes page 1 plus the next deeper pages, down to this page, then starts over. Avan offers 50 at most.',
+  ti_on: 'Read the Tradeit store (cash prices). Discounts are against Skinport\'s suggested price. Dollar prices are converted to euro.',
+  ti_every: 'Seconds between Tradeit reads. At least 60.',
+  ti_pages: 'Pages fetched on each read, up to 200 items each.',
+  ti_depth: 'Every read takes page 1 plus the next deeper pages, down to this page, then starts over.',
+  steam_on: 'Compare each green deal with the median price the item sold for on Steam in the last 24 hours. No Steam account is used.',
+  min_sales: 'The Steam price is the median of the last 24 hours. With fewer sales than this, the deal is kept and marked not checked.',
+  reject_percent: 'If the Steam median is at least this much lower than the price on the site, the deal is removed and never shown again.',
+  delay_seconds: 'Wait between requests to Steam. At least 5. Lower checks faster but risks being rate limited.'
 };
 
 function addTips() {
@@ -313,6 +393,11 @@ async function post(path, body) {
 
 const words = text => text.split(',').map(s => s.trim()).filter(Boolean);
 const clock = t => new Date(t * 1000).toLocaleTimeString();
+const OTHER_ON = [['mc_on','marketcsgo'], ['av_on','avan'], ['ti_on','tradeit']];
+const OTHER = [['mc_every','marketcsgo','every_seconds'], ['mc_best','marketcsgo','best'],
+  ['av_every','avan','every_seconds'], ['av_pages','avan','pages'], ['av_depth','avan','depth'],
+  ['ti_every','tradeit','every_seconds'], ['ti_pages','tradeit','pages'], ['ti_depth','tradeit','depth']];
+const STEAM = ['min_sales','reject_percent','delay_seconds'];
 const NUMBERS = ['min_discount','max_discount','min_price','max_price','review_margin'];
 
 function fill(c) {
@@ -327,25 +412,32 @@ function fill(c) {
   $('pages').value = c.skinbaron.pages;
   $('depth').value = c.skinbaron.depth;
   $('sp_list').checked = c.skinport.market_list;
-  $('hold_on').checked = c.hold.enabled;
-  $('max_active').value = c.hold.max_active;
+  $('best').value = c.skinport.best;
+  for (const [id, m, key] of OTHER) $(id).value = c[m][key];
+  for (const [id, m] of OTHER_ON) $(id).checked = c[m].enabled;
+  $('steam_on').checked = c.steam.enabled;
+  for (const k of STEAM) $(k).value = c.steam[k];
 }
 
 function read() {
   const n = id => Number($(id).value);
   const filters = {include: words($('include').value), exclude: words($('exclude').value)};
   for (const k of NUMBERS) filters[k] = n(k);
+  const other = {};
+  for (const [id, m] of OTHER_ON) other[m] = {enabled: $(id).checked};
+  for (const [id, m, key] of OTHER) other[m][key] = n(id);
   return {
+    ...other,
     filters,
     skinbaron: {enabled: $('sb_on').checked, sort: $('sort').value, poll_seconds: n('poll'), pages: n('pages'), depth: n('depth')},
-    skinport: {enabled: $('sp_on').checked, market_list: $('sp_list').checked},
-    hold: {enabled: $('hold_on').checked, max_active: n('max_active')}
+    skinport: {enabled: $('sp_on').checked, market_list: $('sp_list').checked, best: n('best')},
+    steam: {enabled: $('steam_on').checked, ...Object.fromEntries(STEAM.map(k => [k, n(k)]))}
   };
 }
 
-// Only the two markets we know may be linked. Everything from them is inserted as text.
+// Only sites we know may be linked. Everything from them is inserted as text.
 function link(url, text) {
-  if (!/^https:\/\/(skinbaron\.de|skinport\.com)\//.test(url)) return document.createTextNode(text);
+  if (!/^https:\/\/(skinbaron\.de|skinport\.com|steamcommunity\.com|market\.csgo\.com|avan\.market|tradeit\.gg)\//.test(url)) return document.createTextNode(text);
   const a = document.createElement('a');
   a.href = url; a.target = '_blank'; a.rel = 'noreferrer'; a.textContent = text;
   return a;
@@ -358,17 +450,31 @@ function node(tag, className, content) {
   return el;
 }
 
+// What the Steam check says about a deal, linked to the item's Steam page.
+function steamNote(d, long) {
+  if (!d || !d.steam) return '';
+  const text = d.steam === 'pending' ? (long ? 'checking Steam\u2026' : '\u2026')
+    : d.steam === 'ok' ? (long ? 'Steam median \u20ac' : '\u20ac') + d.steam_avg.toFixed(2)
+    : long ? 'not checked on Steam: ' + d.steam_note : 'not checked';
+  const span = node('span', 'steam ' + d.steam, d.steam_name ? link('https://steamcommunity.com/market/listings/730/' + encodeURIComponent(d.steam_name), text) : text);
+  span.title = d.steam_note || '';
+  return span;
+}
+
 function drawMessages() {
   const all = state.messages;
   const list = $('only').checked ? all.filter(m => m.kind === 'deal' || m.kind === 'review') : all;
-  const key = JSON.stringify(list);
+  const deals = new Map(state.deals.map(d => [d.key, d]));
+  const key = JSON.stringify([list, list.map(m => { const d = deals.get(m.key); return d && [d.steam, d.steam_avg]; })]);
   if (drawn.messages === key) return;
   drawn.messages = key;
   $('quiet').hidden = list.length > 0;
   $('quiet').textContent = all.length ? 'No deals or review items yet.' : 'Nothing yet. Press Start scanning.';
   $('messages').replaceChildren(...list.map(m => {
     const li = node('li', m.kind);
-    li.append(node('time', '', m.time), node('span', 'tag', m.kind), node('span', 'text', m.text),
+    const text = node('span', 'text', m.text);
+    if (m.kind === 'deal') text.append(steamNote(deals.get(m.key), true));
+    li.append(node('time', '', m.time), node('span', 'tag', m.kind), text,
               m.url ? link(m.url, 'Open ↗') : '');
     return li;
   }));
@@ -382,7 +488,7 @@ function drawDeals() {
   $('deals').replaceChildren(...state.deals.map(d => {
     const row = node('tr');
     row.append(node('td', '', d.time), node('td', '', link(d.url, d.name)), node('td', 'num', '€' + d.price.toFixed(2)),
-               node('td', 'num', d.discount + '%'), node('td', '', d.market), node('td', '', d.hold));
+               node('td', 'num', d.discount + '%'), node('td', '', d.market), node('td', 'num', steamNote(d, false)));
     return row;
   }));
 }
@@ -409,28 +515,25 @@ function show(s) {
   $('stop').disabled = s.mode !== 'scanning' || s.stopping;
   $('fields').disabled = busy;
   $('locked').textContent = busy ? 'locked while running' : '';
-  for (const b of document.querySelectorAll('[data-login]')) b.disabled = busy;
-  $('auth_check').disabled = busy;
-  $('login_done').hidden = s.mode !== 'login';
   if (s.error) $('error').textContent = s.error;
   if (!dirty) fill(s.config);
 
-  const signed = s.auth.signed_in;
-  $('auth_text').textContent = signed === true ? 'signed in' : signed === false ? 'not signed in' : 'not checked yet';
-  $('auth_dot').className = 'dot' + (signed === true ? ' green' : signed === false ? ' red' : '');
-  $('auth_when').textContent = s.auth.checked ? 'checked ' + clock(s.auth.checked) : '';
-  $('auth_warning').hidden = !(s.config.hold.enabled && signed === false);
-
-  for (const m of ['skinbaron','skinport']) {
+  for (const m of ['skinbaron','skinport','marketcsgo','avan','tradeit']) {
     const text = s.status[m];
     $('st_' + m).textContent = text;
     $('dot_' + m).className = 'dot' + (/could not|Backing off|disconnected/.test(text) ? ' red' : text === 'off' ? '' : ' green');
   }
   $('n_deals').textContent = s.counts['matches'];
   $('n_review').textContent = s.counts['to review'];
-  $('n_sb').textContent = s.counts['skinbaron offers'];
+  $('n_read').textContent = s.counts['items read'];
   $('n_sp').textContent = s.counts['skinport listings'];
-  $('n_holds').textContent = s.active_holds;
+  $('n_removed').textContent = s.counts['removed by steam'];
+  const waiting = s.deals.filter(d => d.steam === 'pending').length;
+  const on = s.config.steam.enabled;
+  const paused = s.steam_paused_until > Date.now() / 1000;
+  $('st_steam').textContent = !on ? 'check off' : paused ? 'Steam is refusing requests: paused until ' + clock(s.steam_paused_until) + ', ' + waiting + ' deals unverified' : (waiting ? waiting + ' deals waiting to be checked' + (s.mode === 'scanning' ? '' : ' (start scanning)') : 'nothing waiting')
+    + ' \u00b7 ' + s.blacklisted + ' blacklisted';
+  $('dot_steam').className = 'dot' + (on && paused ? ' red' : on && s.mode === 'scanning' ? ' green' : '');
   drawMessages();
   drawDeals();
 }
@@ -466,9 +569,6 @@ $('check').onclick = async () => {
   finally { checking = false; $('check').disabled = false; drawSpinner(); }
 };
 $('update').onclick = () => post('/api/update');
-$('auth_check').onclick = () => post('/api/auth/check');
-$('login_done').onclick = () => post('/api/login/done');
-for (const b of document.querySelectorAll('[data-login]')) b.onclick = () => post('/api/login', {site: b.dataset.login});
 addTips();
 (async function loop() { await refresh(); setTimeout(loop, 1500); })();
 </script>

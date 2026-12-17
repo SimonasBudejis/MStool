@@ -1,4 +1,6 @@
 """Skinport: the official live sale feed, and the official list of everything on sale."""
+import time
+
 import requests
 import socketio
 
@@ -20,6 +22,7 @@ def to_deal(sale):
         reference=(sale.get("suggestedPrice") or 0) / 100,
         url=url,
         category=sale.get("category") or "",
+        steam_name=sale["marketHashName"],
     )
 
 
@@ -52,16 +55,29 @@ def parse_items(items):
             reference=i.get("suggested_price") or 0,
             url=i.get("item_page") or i.get("market_page") or "",
             category=guess_category(i["market_hash_name"]),
+            steam_name=i["market_hash_name"],
         ))
     return deals
 
 
-def fetch_items(currency):
+_cache = {}   # currency -> (read at, the list as sent)
+
+
+def fetch_raw(currency):
     """Cached by Skinport for 5 minutes and limited to 8 requests per 5 minutes."""
+    at, items = _cache.get(currency, (0, []))
+    if time.time() - at < 290:
+        return items
     r = requests.get("https://api.skinport.com/v1/items", params={"app_id": 730, "currency": currency},
                      headers={"Accept-Encoding": "br", "User-Agent": "MStool/0.1"}, timeout=60)
     r.raise_for_status()
-    return parse_items(r.json())
+    items = r.json()
+    _cache[currency] = (time.time(), items)
+    return items
+
+
+def fetch_items(currency):
+    return parse_items(fetch_raw(currency))
 
 
 def start(currency, on_event, on_status):

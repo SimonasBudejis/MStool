@@ -3,8 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from mstool import browser as browser_module
-from mstool.browser import find_button, login_state, prices_in, read_auth
+from mstool import markets, steam
 from mstool.deals import Deal, matches, review_reason
 from mstool.skinbaron import parse
 from mstool.skinport import parse_items, to_deal
@@ -33,14 +32,15 @@ class CoreTests(unittest.TestCase):
         cfg["filters"].update(include=[], exclude=[])
         with tempfile.TemporaryDirectory() as tmp, \
              mock.patch.object(s, "HISTORY", Path(tmp) / "history.json"), \
-             mock.patch.object(s, "LOG", Path(tmp) / "events.jsonl"):
+             mock.patch.object(s, "LOG", Path(tmp) / "events.jsonl"), \
+             mock.patch.object(s, "BLACKLIST", Path(tmp) / "blacklist.json"):
             first = s.Scanner(echo=False)
-            first._report(deal(), cfg, None, set())
+            first._report(deal(), cfg, set())
             first.save_history()
             second = s.Scanner(echo=False)
             self.assertEqual([d["name"] for d in second.deals], ["AK-47 | Redline"])
             self.assertEqual(second.messages[-1]["kind"], "deal")
-            second._report(deal(), cfg, None, set())          # same item, next run
+            second._report(deal(), cfg, set())          # same item, next run
             self.assertEqual(len(second.deals), 1)
             self.assertEqual(second.counts["matches"], 0)
 
@@ -66,11 +66,11 @@ class CoreTests(unittest.TestCase):
             scan = s.Scanner(echo=False)
         read = []
         for _ in range(4):
-            pages = scan.next_pages(3, 6)
-            scan.cursor = pages[-1]
+            pages = scan.next_pages("m", 3, 6)
+            scan.cursors["m"] = pages[-1]
             read.append(pages)
         self.assertEqual(read, [[1, 2, 3], [1, 4, 5], [1, 6, 2], [1, 3, 4]])
-        self.assertEqual(scan.next_pages(3, 1), [1])
+        self.assertEqual(scan.next_pages("m", 3, 1), [1])
 
     def test_skinport_item_list(self):
         def item(name, price, quantity=1):
@@ -100,36 +100,99 @@ class CoreTests(unittest.TestCase):
                       "saleId": 7, "assetId": 3, "version": "default"})
         self.assertEqual((sp.price, sp.discount, sp.url), (2.94, 50.0, "https://skinport.com/item/a/7"))
 
-    def test_prices(self):
-        self.assertEqual(prices_in("€1,328.96 then 1.328,96 € and €5"), [1328.96, 1328.96, 5.0])
+    def test_single_offers_get_steam_names(self):
+        def entry(name, type_name, offer):
+            return {"id": 1, "steamMarketPrice": 100, "extendedProductInformation": {"localizedName": name},
+                    "offerLink": f"/offers/show?typeName={type_name}", "singleOffer": {"itemPrice": 50, **offer}}
 
-    def test_sign_in_status(self):
-        def page(answer, url="https://skinbaron.de/en"):
-            return mock.Mock(url=url, evaluate=mock.Mock(return_value=answer))
+        deals = parse({"aggregatedMetaOffers": [
+            entry("Stiletto Knife | Tiger Tooth", "Knife",
+                  {"statTrakString": "StatTrak\u2122", "localizedExteriorName": "Factory New"}),
+            entry("MAC-10 | Stalker", "SMG", {"souvenirString": "Souvenir", "localizedExteriorName": "Well-Worn"}),
+            entry("NiKo (Foil) | Cologne 2016", "Sticker", {})]})
+        self.assertEqual([d.price for d in deals], [50, 50, 50])
+        self.assertEqual([d.steam_name for d in deals], [
+            "\u2605 StatTrak\u2122 Stiletto Knife | Tiger Tooth (Factory New)",
+            "Souvenir MAC-10 | Stalker (Well-Worn)",
+            "Sticker | NiKo (Foil) | Cologne 2016"])
+
+    def test_steam_answer(self):
+        self.assertEqual(steam.parse({"success": True, "median_price": "1 234,56€", "volume": "1,072"}), (1234.56, 1072))
+        self.assertEqual(steam.parse({"success": True, "median_price": "26,--€", "volume": "3"}), (26.0, 3))
+        self.assertEqual(steam.parse({"success": True, "lowest_price": "9,00€"}), (0.0, 0))
+
+    def test_steam_check_removes_and_blacklists(self):
+        from mstool import config, scanner as s
+        cfg = config.defaults()
+        cfg["filters"].update(include=[], exclude=[])
+        def found(key, name):
+            return Deal("x", key, name, 10.0, 20.0, "u", steam_name=name)
+
+        answers = {"Good": (15.0, 20), "Bad": (8.0, 20), "Rare": (1.0, 2)}
+        asked = []
+
+        def fetch(name):
+            asked.append(name)
+            return answers[name]
 
         with tempfile.TemporaryDirectory() as tmp, \
-             mock.patch.object(browser_module, "AUTH_FILE", Path(tmp) / "auth.json"):
-            self.assertIsNone(read_auth()["signed_in"])
-            self.assertTrue(login_state(page(True)))
-            self.assertTrue(read_auth()["signed_in"])
-            # Steam's page or a blocked check must not overwrite what we know.
-            self.assertIsNone(login_state(page(False, "https://steamcommunity.com/openid")))
-            self.assertIsNone(login_state(page(None)))
-            self.assertTrue(read_auth()["signed_in"])
-            self.assertFalse(login_state(page(False)))
-            self.assertFalse(read_auth()["signed_in"])
+             mock.patch.object(s, "HISTORY", Path(tmp) / "history.json"), \
+             mock.patch.object(s, "LOG", Path(tmp) / "events.jsonl"), \
+             mock.patch.object(s, "BLACKLIST", Path(tmp) / "blacklist.json"):
+            scan = s.Scanner(echo=False)
+            seen = set()
+            for key, name in [("g", "Good"), ("b", "Bad"), ("r", "Rare"), ("d", "Knife | Doppler")]:
+                scan._report(found(key, name), cfg, seen)
+            for _ in range(5):
+                scan.next_steam = 0                 # skip the wait between requests
+                scan.check_steam(cfg, fetch)
+            self.assertEqual(sorted(asked), ["Bad", "Good", "Rare"])
+            self.assertEqual({d["key"]: d["steam"] for d in scan.deals},
+                             {"g": "ok", "r": "unchecked", "d": "unchecked"})
+            self.assertNotIn("b", [m["key"] for m in scan.messages])
+            self.assertEqual((scan.counts["matches"], scan.counts["removed by steam"]), (3, 1))
+            scan.save_history()
+            (Path(tmp) / "history.json").unlink()   # the blacklist outlives the history
+            again = s.Scanner(echo=False)
+            again._report(found("b", "Bad"), cfg, set())
+            self.assertEqual(again.deals, [])
 
-    def test_picks_the_button_beside_the_right_price(self):
-        from playwright.sync_api import sync_playwright
-        card = '<li><div><span>{}</span></div><button onclick="document.title=\'{}\'">Add to cart</button></li>'
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch()
-            page = browser.new_page()
-            page.set_content("<ul>" + card.format("€12.00", "a") + card.format("€9.73", "b") + "</ul>")
-            find_button(page, 9.73).click()
-            self.assertEqual(page.title(), "b")
-            self.assertIsNone(find_button(page, 1.00))
-            browser.close()
+    def test_marketcsgo_parser(self):
+        def item(name, price, volume=3):
+            return {"market_hash_name": name, "price": price, "volume": volume}
+
+        answer = {"success": True, "currency": "EUR",
+                  "items": [item("A", "9.139"), item("Sticker | B", "1.000"), item("Gone", "5.000", 0)]}
+        deals = markets.parse_marketcsgo(answer, {"A": 18.28})
+        self.assertEqual([(d.name, d.price, d.reference, d.category) for d in deals],
+                         [("A", 9.14, 18.28, ""), ("Sticker | B", 1.0, 0, "Sticker")])
+        self.assertRaises(ValueError, markets.parse_marketcsgo, {**answer, "currency": "USD"}, {})
+
+    def test_reference_prices_include_items_out_of_stock(self):
+        items = [{"market_hash_name": "A", "suggested_price": 9, "quantity": 0},
+                 {"market_hash_name": "A", "suggested_price": 7, "quantity": 2},
+                 {"market_hash_name": "B", "suggested_price": None, "quantity": 1}]
+        self.assertEqual(markets.parse_reference(items), {"A": 7})
+
+    def test_avan_parser_converts_dollars(self):
+        deals = markets.parse_avan({"data": [
+            {"id": 1, "full_name": "A (Field-Tested)", "min_sell_price": 11, "steam_price": 22, "type": "Rifle", "phase": None},
+            {"id": 2, "full_name": "Nothing on sale", "min_sell_price": 0, "steam_price": 9}]}, 1.1)
+        self.assertEqual([(d.price, d.reference, d.discount) for d in deals], [(10.0, 20.0, 50.0)])
+
+    def test_tradeit_parser_uses_the_cash_price(self):
+        deals = markets.parse_tradeit({"items": [
+            {"name": "★ Flip Knife | Doppler Phase 4 (Factory New)", "price": 49759, "storePrice": 22000, "assetId": "7"},
+            {"name": "No cash price", "price": 100}]}, 1.1,
+            {"★ Flip Knife | Doppler (Factory New)": 250.0})
+        self.assertEqual([(d.price, d.reference, d.steam_name) for d in deals],
+                         [(200.0, 250.0, "★ Flip Knife | Doppler (Factory New)")])
+
+    def test_old_settings_file_still_loads(self):
+        from mstool import config
+        cfg = config.validate({"hold": {"enabled": True, "max_active": 3}})
+        self.assertNotIn("hold", cfg)
+        self.assertEqual(cfg["steam"]["min_sales"], 3)
 
 
 if __name__ == "__main__":
