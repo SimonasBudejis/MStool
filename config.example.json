@@ -13,5 +13,5 @@
   "marketcsgo": { "enabled": true, "every_seconds": 300, "best": 50 },
   "avan": { "enabled": true, "every_seconds": 120, "pages": 3, "depth": 20 },
   "tradeit": { "enabled": true, "every_seconds": 120, "pages": 2, "depth": 20 },
-  "steam": { "enabled": true, "min_sales": 3, "reject_percent": 20, "delay_seconds": 8 }
+  "steam": { "enabled": true, "window": "24h", "reject_percent": 20 }
 }

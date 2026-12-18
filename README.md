@@ -10,7 +10,7 @@ Steam price. It never signs in, buys or pays: you buy by hand.
 | SkinBaron reading | Works (tested 2026-12-17, Linux) |
 | Skinport live feed and whole-market list | Works (tested 2026-12-17, Linux) |
 | market.csgo, Avan.Market, Tradeit | Work (tested and price spot-checked 2026-12-17, Linux) |
-| Steam price check | **Does not work at present:** Steam refused every check from the scanner (429, 2026-12-17) |
+| Steam price check | Works from csgotrader's free price file (tested 2026-12-18). Steam itself refuses this tool |
 | Web UI | Works (Linux; started on Windows with 0.5.1) |
 
 Removed in 0.6.0 at the owner's request: add-to-cart and sign-in, to keep accounts out of it.
@@ -79,9 +79,8 @@ The first run creates `config.json`, which the UI edits. Settings stay fixed dur
 | `avan.every_seconds`, `pages`, `depth` | How often; pages per read (56 items each); how deep to rotate (up to 50) |
 | `tradeit.every_seconds`, `pages`, `depth` | How often; pages per read (up to 200 items each); how deep to rotate |
 | `steam.enabled` | Check every green deal against Steam |
-| `steam.min_sales` | With fewer Steam sales in 24 hours than this (3), the deal is kept as "not checked" |
-| `steam.reject_percent` | Remove the deal if the median is at least this much below the site's price (20) |
-| `steam.delay_seconds` | Wait between Steam requests, never below 5 |
+| `steam.window` | Steam average to use: `24h` (default), `7d` or `30d`; a missing one falls back to the next longer |
+| `steam.reject_percent` | Remove the deal if the Steam average is at least this much below the site's price (20) |
 
 "Discount" is measured against the Steam price SkinBaron shows, and against Skinport's suggested
 price. The two are not the same yardstick. Avan shows its own Steam price; market.csgo and Tradeit
@@ -89,18 +88,22 @@ show none, so theirs is against Skinport's suggested price. The Steam check is a
 
 ## Steam price check
 
-- Uses `market/priceoverview`, without signing in: median price and number sold in the last 24
-  hours. The owner asked for the average of the last 10 sales; that history is on the listing page,
-  which Steam refused to this tool (429) while a browser could open it, so the owner chose the median.
+- Reads [csgotrader's Steam price file](https://prices.csgotrader.app/latest/steam.json): free, no
+  key, about 49,000 items with Steam averages over 24 hours, 7 days and 30 days, in dollars
+  (converted with the European Central Bank rate). Read once an hour; every waiting deal is judged at once.
+- The owner asked for the average of the last 10 Steam sales. Steam's own pages and price endpoint
+  answered this tool with 429 (2026-12-17, also after a 10-minute pause), so this is the substitute.
+  It has no sales counts: a rarely sold item can rest on one sale.
+- It is a third party's file: refreshed hourly to daily (a sudden move may not show yet), and it
+  could change, move or stop. No usage terms were found. If it cannot be loaded, deals stay "checking"
+  and the tool retries every 5 minutes.
 - A rejected deal disappears from the activity and table and is written to
   `logs/blacklist.json`, so that listing never comes back. A cheaper relisting is a new deal.
-- Not checked, and kept: any Doppler, items with too few sales in 24 hours, and items whose Steam
-  name cannot be worked out.
-- Checks run only while scanning, newest deals first.
-- **Open problem (2026-12-17):** both the listing page and `priceoverview` answer the tool with 429,
-  including after a 10-minute pause. Single requests by other clients got through. Accepted as a
-  limitation for now; the owner will discuss with the friend. Plain (undisguised) Playwright on the
-  listing page is an untested option.
+- Not checked, and kept: any Doppler and items missing from the file.
+- Checks run only while scanning, and only on green deals.
+- Two checks against Steam's own median (2026-12-18) differed by about 5% and 10% from this file.
+- Untried alternatives: Playwright on Steam's listing page (could give the last 10 sales, but is
+  automation Steam forbids), paid price APIs (SteamWebAPI from $15 a month, others more).
 
 ## Reading the Activity list
 
@@ -131,8 +134,6 @@ look at: how often the sites refused us, and how quickly good deals disappear.
 - A SkinBaron entry can group several offers; the tool looks at the lowest price.
 - Skinport: the live feed comes in bursts and shows new listings only. The item list covers the
   whole market, one cheapest price per item; only the best `skinport.best` matches are listed.
-- Steam checks are one every few seconds, far slower than deals arrive. On "too many requests" they
-  pause for 10 minutes, doubling up to an hour.
 - Float, stickers, patterns, trade locks and payment fees are not taken into account.
 - The activity and deal table keep the latest 1000 deals.
 - Nothing has been run for longer than a few minutes.
@@ -160,7 +161,7 @@ From public docs, terms and single test requests. Check again before relying on 
 | CSFloat | API with login or key | [Bans bots and scraping](https://csfloat.com/legal/terms-of-service) | Unconfirmed | Ask them first |
 | CS.MONEY | No public API found; page returned a Cloudflare check | [Bans automated access](https://cs.money/tos/) (from a search excerpt) | Unconfirmed | Leave out |
 | SkinsMonkey | No public API found | No bot clause found; bans VPNs and proxies, mentions "utility program" | Unconfirmed | Item-for-item trades, low priority |
-| Steam | Price endpoint (24-hour median) | [Bans all scripts and bots](https://store.steampowered.com/subscriber_agreement/) | Not needed | Anonymous only, never with an account |
+| Steam | Refuses scripted requests (429); prices come from csgotrader's file | [Bans all scripts and bots](https://store.steampowered.com/subscriber_agreement/) | Not needed | Anonymous only, never with an account |
 
 - **SkinBaron API:** endpoints include `Search`, `NewestItems`, `BestDeals`, `BuyItems` (spends account
   balance) and `GetNewestSales30Days`. No add-to-cart call. Sources differ on whether a key needs

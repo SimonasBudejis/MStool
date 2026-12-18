@@ -36,6 +36,8 @@ def validate(user):
     if not isinstance(user, dict):
         raise ValueError("config.json: expected an object")
     user = {k: v for k, v in user.items() if k != "hold"}   # removed in 0.6.0, still in old files
+    if isinstance(user.get("steam"), dict):                  # 0.6.0 settings that no longer exist
+        user = {**user, "steam": {k: v for k, v in user["steam"].items() if k not in ("min_sales", "delay_seconds")}}
     cfg = _merge(defaults(), user)
     if cfg["skinbaron"]["sort"] not in ("BP", "NF"):
         raise ValueError("config.json: 'skinbaron.sort' must be BP or NF")
@@ -53,9 +55,9 @@ def validate(user):
             m["pages"] = min(5, max(1, int(m["pages"])))
             m["depth"] = min(50 if name == "avan" else 300, max(1, int(m["depth"])))
     st = cfg["steam"]
-    st["min_sales"] = min(1000, max(1, int(st["min_sales"])))
+    if st["window"] not in ("24h", "7d", "30d"):
+        raise ValueError("config.json: 'steam.window' must be 24h, 7d or 30d")
     st["reject_percent"] = min(90, max(0, st["reject_percent"]))
-    st["delay_seconds"] = max(5, st["delay_seconds"])
     return cfg
 
 

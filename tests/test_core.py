@@ -116,24 +116,31 @@ class CoreTests(unittest.TestCase):
             "Souvenir MAC-10 | Stalker (Well-Worn)",
             "Sticker | NiKo (Foil) | Cologne 2016"])
 
-    def test_steam_answer(self):
-        self.assertEqual(steam.parse({"success": True, "median_price": "1 234,56€", "volume": "1,072"}), (1234.56, 1072))
-        self.assertEqual(steam.parse({"success": True, "median_price": "26,--€", "volume": "3"}), (26.0, 3))
-        self.assertEqual(steam.parse({"success": True, "lowest_price": "9,00€"}), (0.0, 0))
+    def test_steam_price_list(self):
+        prices = steam.parse({"A": {"last_24h": 10, "last_7d": 12, "last_30d": 11, "last_90d": 9},
+                              "B": {"last_24h": None, "last_7d": 5, "last_30d": None},
+                              "Nothing": {"last_24h": None, "last_7d": None}})
+        self.assertEqual(sorted(prices), ["A", "B"])
+        self.assertEqual(steam.price_for(prices, "A", "24h"), (10, "24-hour"))
+        self.assertEqual(steam.price_for(prices, "B", "24h"), (5, "7-day"))     # falls back to a longer window
+        self.assertEqual(steam.price_for(prices, "B", "30d"), (0.0, ""))        # never to a shorter one
+        self.assertEqual(steam.price_for(prices, "Nothing", "7d"), (0.0, ""))
+        self.assertRaises(ValueError, steam.parse, [])
 
     def test_steam_check_removes_and_blacklists(self):
         from mstool import config, scanner as s
         cfg = config.defaults()
         cfg["filters"].update(include=[], exclude=[])
+
         def found(key, name):
             return Deal("x", key, name, 10.0, 20.0, "u", steam_name=name)
 
-        answers = {"Good": (15.0, 20), "Bad": (8.0, 20), "Rare": (1.0, 2)}
-        asked = []
+        prices = {"Good": {"last_24h": 22.0}, "Bad": {"last_24h": 8.0, "last_7d": 30.0}, "Weekly": {"last_7d": 30.0}}
+        loads = []
 
-        def fetch(name):
-            asked.append(name)
-            return answers[name]
+        def fetch():
+            loads.append(1)
+            return prices
 
         with tempfile.TemporaryDirectory() as tmp, \
              mock.patch.object(s, "HISTORY", Path(tmp) / "history.json"), \
@@ -141,16 +148,17 @@ class CoreTests(unittest.TestCase):
              mock.patch.object(s, "BLACKLIST", Path(tmp) / "blacklist.json"):
             scan = s.Scanner(echo=False)
             seen = set()
-            for key, name in [("g", "Good"), ("b", "Bad"), ("r", "Rare"), ("d", "Knife | Doppler")]:
+            for key, name in [("g", "Good"), ("b", "Bad"), ("r", "Unlisted"), ("d", "Knife | Doppler"), ("w", "Weekly")]:
                 scan._report(found(key, name), cfg, seen)
-            for _ in range(5):
-                scan.next_steam = 0                 # skip the wait between requests
-                scan.check_steam(cfg, fetch)
-            self.assertEqual(sorted(asked), ["Bad", "Good", "Rare"])
+            cfg["steam"]["window"] = "24h"
+            for _ in range(3):
+                scan.check_steam(cfg, fetch, lambda: 1.1)   # 1.1 dollars to the euro
+            self.assertEqual(len(loads), 1)                 # the list is read once, not per deal
             self.assertEqual({d["key"]: d["steam"] for d in scan.deals},
-                             {"g": "ok", "r": "unchecked", "d": "unchecked"})
+                             {"g": "ok", "r": "unchecked", "d": "unchecked", "w": "ok"})
+            self.assertEqual(next(d for d in scan.deals if d["key"] == "g")["steam_avg"], 20.0)
             self.assertNotIn("b", [m["key"] for m in scan.messages])
-            self.assertEqual((scan.counts["matches"], scan.counts["removed by steam"]), (3, 1))
+            self.assertEqual((scan.counts["matches"], scan.counts["removed by steam"]), (4, 1))
             scan.save_history()
             (Path(tmp) / "history.json").unlink()   # the blacklist outlives the history
             again = s.Scanner(echo=False)
@@ -192,7 +200,9 @@ class CoreTests(unittest.TestCase):
         from mstool import config
         cfg = config.validate({"hold": {"enabled": True, "max_active": 3}})
         self.assertNotIn("hold", cfg)
-        self.assertEqual(cfg["steam"]["min_sales"], 3)
+        self.assertEqual(cfg["steam"]["window"], "24h")
+        old = config.validate({"steam": {"min_sales": 3, "delay_seconds": 8, "reject_percent": 30}})
+        self.assertEqual(old["steam"]["reject_percent"], 30)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,8 @@ from .deals import matches, review_reason
 LOG = config.ROOT / "logs" / "events.jsonl"
 HISTORY = config.ROOT / "logs" / "history.json"
 BLACKLIST = config.ROOT / "logs" / "blacklist.json"   # rejected by the Steam check, for good
-STEAM_CACHE_SECONDS = 1800
+STEAM_REFRESH_SECONDS = 3600   # the file changes hourly at most
+STEAM_RETRY_SECONDS = 300
 MARKETS = ("skinbaron", "skinport", "marketcsgo", "avan", "tradeit")
 KEEP_DEALS = 1000
 KEEP_NOTES = 100   # ordinary activity lines; deal and review lines are kept separately
@@ -26,10 +27,8 @@ class Scanner:
         self.messages, self.deals = [], []
         self.reported = {}       # item key -> None, in order; already shown, do not repeat
         self.blacklist = {}      # item key -> why it was rejected
-        self.steam_cache = {}    # market name -> (read at, (median, sold))
-        self.steam_tries = {}    # item key -> failed attempts
-        self.next_steam = self.steam_backoff = 0
-        self.steam_paused_until = 0
+        self.steam_prices, self.steam_rate = {}, 1.0   # dollars per euro
+        self.steam_at = self.next_steam = self.steam_paused_until = 0
         self.counted = set()     # deals counted as matches in this scan
         self.dirty = False
         self.cursors = {}        # market -> last deeper page read
@@ -151,49 +150,39 @@ class Scanner:
         self.log("deal", market=deal.market, name=deal.name, price=deal.price,
                  discount=deal.discount, url=deal.url)
 
-    def check_steam(self, cfg, fetch=steam.fetch):
-        """Check one waiting deal against Steam. At most one page request per delay."""
+    def check_steam(self, cfg, fetch=steam.fetch_prices, rate=markets.usd_per_euro):
+        """Judge every waiting deal against the Steam price list, loading or refreshing it first."""
         st = cfg["steam"]
         if not st["enabled"]:
             return
         with self.lock:
             waiting = [d for d in self.deals if d.get("steam") == "pending"]
-        if not waiting:
-            return
         now = time.time()
-        fresh = {n for n, (at, _) in self.steam_cache.items() if now - at < STEAM_CACHE_SECONDS}
-        row = next((d for d in reversed(waiting) if d["steam_name"] in fresh), None)
-        if row is None:
-            if now < self.next_steam:
-                return
-            row = waiting[-1]   # newest first
-            name = row["steam_name"]
-            self.next_steam = now + st["delay_seconds"]
+        if (waiting or self.steam_prices) and now - self.steam_at > STEAM_REFRESH_SECONDS and now >= self.next_steam:
             try:
-                found = fetch(name)
-            except steam.Blocked as e:
-                self.steam_backoff = min(3600, self.steam_backoff * 2 or 600)
-                self.next_steam = self.steam_paused_until = now + self.steam_backoff
-                self.say(f"[steam] {e}. Pausing price checks for {self.steam_backoff // 60} min", "warn")
-                return
+                prices, dollars = fetch(), rate()
             except Exception as e:
-                tries = self.steam_tries[row["key"]] = self.steam_tries.get(row["key"], 0) + 1
-                self.next_steam = now + 60
-                if tries >= 3:
-                    self._mark(row, "unchecked", note="Steam did not answer")
-                self.say(f"[steam] could not read {name} ({type(e).__name__})", "warn")
-                return
-            self.steam_backoff = self.steam_paused_until = 0
-            self.steam_cache[name] = (now, found)
-        self.judge(row, st, *self.steam_cache[row["steam_name"]][1])
+                self.next_steam = self.steam_paused_until = now + STEAM_RETRY_SECONDS
+                self.say(f"[steam] could not load the price list ({type(e).__name__}), retrying in "
+                         f"{STEAM_RETRY_SECONDS // 60} min", "warn")
+            else:
+                self.steam_prices, self.steam_rate, self.steam_at = prices, dollars, now
+                self.steam_paused_until = 0
+                self.say(f"[steam] price list loaded: {len(prices)} items")
+        if not self.steam_prices:
+            return
+        for row in waiting:
+            self.judge(row, st)
 
-    def judge(self, row, st, median, sold):
-        if sold < st["min_sales"]:
-            self._mark(row, "unchecked", median, f"only {sold} Steam sales in 24 hours")
-        elif median <= row["price"] * (1 - st["reject_percent"] / 100):
-            self._reject(row, median)
+    def judge(self, row, st):
+        dollars, label = steam.price_for(self.steam_prices, row["steam_name"], st["window"])
+        if not dollars:
+            return self._mark(row, "unchecked", 0, "no recent Steam price in the list")
+        euro = round(dollars / self.steam_rate, 2)
+        if euro <= row["price"] * (1 - st["reject_percent"] / 100):
+            self._reject(row, euro)
         else:
-            self._mark(row, "ok", median)
+            self._mark(row, "ok", euro, label + " average")
 
     def _mark(self, row, state, average=0, note=""):
         with self.lock:

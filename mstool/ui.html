@@ -133,8 +133,7 @@
     <div class="cols">
       <div><strong>Before you buy</strong>
         <ul>
-          <li><b>Steam currently refuses the price check (tested 2026-12-17), so treat green deals as unverified.</b></li>
-          <li><b>A green deal is not proven until it shows a Steam price.</b> "Checking" and "not checked" mean unverified.</li>
+          <li><b>A green deal is only checked if it shows a Steam price.</b> "Checking" and "not checked" mean unverified.</li>
           <li>It may already be sold, or the price may have changed. Check the price on the site.</li>
           <li>Float, stickers and patterns are ignored.</li>
           <li>Some items are trade-locked for days after you buy. Deposit and payment fees are not included.</li>
@@ -143,11 +142,11 @@
       </div>
       <div><strong>Steam check</strong>
         <ul>
-          <li>Uses the median of the last 24 hours, not a list of the latest sales.</li>
-          <li>One check every few seconds, a few hundred an hour at most. A busy scan finds deals much faster than that. Raise the minimum discount or price to keep up.</li>
-          <li>Doppler knives and items with very few sales cannot be checked.</li>
-          <li><b>Steam refused every check from the scanner in testing.</b> Checks pause for 10 to 60 minutes and retry; nothing is removed while they fail.</li>
-          <li>Only green deals are checked, not review items. It runs only while scanning.</li>
+          <li>Uses csgotrader's free Steam price list (24-hour, 7-day or 30-day average), <b>not the last 10 sales</b> and not Steam itself, which refuses this tool.</li>
+          <li>The list is a third party's work, refreshed hourly to daily: a sudden price move may not be in it yet, and it could change or stop. It is read once an hour.</li>
+          <li>It has no sales counts, so a rarely sold item can rest on one sale.</li>
+          <li>Doppler knives and items missing from the list cannot be checked. They stay, marked "not checked".</li>
+          <li>Only green deals are checked, not review items, and only while scanning.</li>
           <li>A rejected listing is blacklisted at that price. A cheaper relisting is checked again.</li>
         </ul>
       </div>
@@ -179,8 +178,11 @@
   <details id="changelog">
     <summary>What's new</summary>
     <div class="entries">
+      <div><strong>0.6.1</strong> <span class="muted">Steam check that works</span>
+        <ul><li>Steam prices now come from csgotrader's free price list, because Steam refused the tool's own requests. Every deal is checked at once.</li><li>New setting: which Steam average to use (24 hours, 7 days, 30 days).</li></ul>
+      </div>
       <div><strong>0.6.0</strong> <span class="muted">Steam price check, and wider SkinBaron results</span>
-        <ul><li>Every green deal is compared with the Steam median price of the last 24 hours; bad ones are removed and blacklisted. Steam currently refuses these requests.</li><li>SkinBaron: single offers were being skipped, so knives, gloves and weapons now show up.</li><li>New markets: market.csgo, Avan.Market and Tradeit.</li><li>Cart adds and sign-in removed.</li><li>This changelog.</li></ul>
+        <ul><li>Steam price check: deals far above Steam are removed and blacklisted. It asked Steam directly, which refused it; fixed in 0.6.1.</li><li>SkinBaron: single offers were being skipped, so knives, gloves and weapons now show up.</li><li>New markets: market.csgo, Avan.Market and Tradeit.</li><li>Cart adds and sign-in removed.</li><li>This changelog.</li></ul>
       </div>
       <div><strong>0.5.1</strong> <span class="muted">Windows fix</span>
         <ul><li>Starts even if the code folder's capital letters changed.</li></ul>
@@ -251,9 +253,8 @@
           <hr>
           <label class="check"><input type="checkbox" id="steam_on"> Check deals against Steam</label>
           <div class="two">
-            <label class="field"><span>Fewest sales in 24 h to judge</span><input id="min_sales" type="number" min="1" max="1000" required></label>
+            <label class="field"><span>Steam price average</span><select id="steam_window"><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option></select></label>
             <label class="field"><span>Remove if Steam is lower by %</span><input id="reject_percent" type="number" min="0" max="90" step="any" required></label>
-            <label class="field"><span>Seconds between checks</span><input id="delay_seconds" type="number" min="5" step="any" required></label>
           </div>
           <div class="row"><button type="submit">Save criteria</button><span id="saved" class="muted"></span></div>
         </fieldset></form>
@@ -285,7 +286,7 @@
       <section>
         <div class="head"><h2>Matching deals</h2></div>
         <div class="scroll"><table>
-          <thead><tr><th>Time</th><th>Item</th><th class="num">Price</th><th class="num">Off</th><th>Market</th><th class="num">Steam median</th></tr></thead>
+          <thead><tr><th>Time</th><th>Item</th><th class="num">Price</th><th class="num">Off</th><th>Market</th><th class="num">Steam avg</th></tr></thead>
           <tbody id="deals"></tbody>
         </table></div>
         <p class="empty" id="none">No matches yet.</p>
@@ -327,10 +328,9 @@ const TIPS = {
   ti_every: 'Seconds between Tradeit reads. At least 60.',
   ti_pages: 'Pages fetched on each read, up to 200 items each.',
   ti_depth: 'Every read takes page 1 plus the next deeper pages, down to this page, then starts over.',
-  steam_on: 'Compare each green deal with the median price the item sold for on Steam in the last 24 hours. No Steam account is used.',
-  min_sales: 'The Steam price is the median of the last 24 hours. With fewer sales than this, the deal is kept and marked not checked.',
-  reject_percent: 'If the Steam median is at least this much lower than the price on the site, the deal is removed and never shown again.',
-  delay_seconds: 'Wait between requests to Steam. At least 5. Lower checks faster but risks being rate limited.'
+  steam_on: 'Compare each green deal with the Steam price average from csgotrader\'s free price list. Steam itself is not asked.',
+  steam_window: 'Which Steam average to use. The 24-hour one follows price moves; 7 days and 30 days are steadier. A missing figure falls back to the next longer one.',
+  reject_percent: 'If the Steam average is at least this much lower than the price on the site, the deal is removed and never shown again.'
 };
 
 function addTips() {
@@ -397,7 +397,6 @@ const OTHER_ON = [['mc_on','marketcsgo'], ['av_on','avan'], ['ti_on','tradeit']]
 const OTHER = [['mc_every','marketcsgo','every_seconds'], ['mc_best','marketcsgo','best'],
   ['av_every','avan','every_seconds'], ['av_pages','avan','pages'], ['av_depth','avan','depth'],
   ['ti_every','tradeit','every_seconds'], ['ti_pages','tradeit','pages'], ['ti_depth','tradeit','depth']];
-const STEAM = ['min_sales','reject_percent','delay_seconds'];
 const NUMBERS = ['min_discount','max_discount','min_price','max_price','review_margin'];
 
 function fill(c) {
@@ -416,7 +415,8 @@ function fill(c) {
   for (const [id, m, key] of OTHER) $(id).value = c[m][key];
   for (const [id, m] of OTHER_ON) $(id).checked = c[m].enabled;
   $('steam_on').checked = c.steam.enabled;
-  for (const k of STEAM) $(k).value = c.steam[k];
+  $('steam_window').value = c.steam.window;
+  $('reject_percent').value = c.steam.reject_percent;
 }
 
 function read() {
@@ -431,7 +431,7 @@ function read() {
     filters,
     skinbaron: {enabled: $('sb_on').checked, sort: $('sort').value, poll_seconds: n('poll'), pages: n('pages'), depth: n('depth')},
     skinport: {enabled: $('sp_on').checked, market_list: $('sp_list').checked, best: n('best')},
-    steam: {enabled: $('steam_on').checked, ...Object.fromEntries(STEAM.map(k => [k, n(k)]))}
+    steam: {enabled: $('steam_on').checked, window: $('steam_window').value, reject_percent: n('reject_percent')}
   };
 }
 
@@ -454,7 +454,7 @@ function node(tag, className, content) {
 function steamNote(d, long) {
   if (!d || !d.steam) return '';
   const text = d.steam === 'pending' ? (long ? 'checking Steam\u2026' : '\u2026')
-    : d.steam === 'ok' ? (long ? 'Steam median \u20ac' : '\u20ac') + d.steam_avg.toFixed(2)
+    : d.steam === 'ok' ? (long ? 'Steam average \u20ac' : '\u20ac') + d.steam_avg.toFixed(2) + (long && d.steam_note ? ' (' + d.steam_note + ')' : '')
     : long ? 'not checked on Steam: ' + d.steam_note : 'not checked';
   const span = node('span', 'steam ' + d.steam, d.steam_name ? link('https://steamcommunity.com/market/listings/730/' + encodeURIComponent(d.steam_name), text) : text);
   span.title = d.steam_note || '';
@@ -531,7 +531,7 @@ function show(s) {
   const waiting = s.deals.filter(d => d.steam === 'pending').length;
   const on = s.config.steam.enabled;
   const paused = s.steam_paused_until > Date.now() / 1000;
-  $('st_steam').textContent = !on ? 'check off' : paused ? 'Steam is refusing requests: paused until ' + clock(s.steam_paused_until) + ', ' + waiting + ' deals unverified' : (waiting ? waiting + ' deals waiting to be checked' + (s.mode === 'scanning' ? '' : ' (start scanning)') : 'nothing waiting')
+  $('st_steam').textContent = !on ? 'check off' : paused ? 'Steam price list unavailable, retrying at ' + clock(s.steam_paused_until) + ': ' + waiting + ' deals unverified' : (waiting ? waiting + ' deals waiting to be checked' + (s.mode === 'scanning' ? '' : ' (start scanning)') : 'nothing waiting')
     + ' \u00b7 ' + s.blacklisted + ' blacklisted';
   $('dot_steam').className = 'dot' + (on && paused ? ' red' : on && s.mode === 'scanning' ? ' green' : '');
   drawMessages();

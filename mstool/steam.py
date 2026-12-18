@@ -1,45 +1,50 @@
-"""What an item sold for on Steam in the last 24 hours, read without signing in.
+"""Steam market prices, from csgotrader's public file (https://prices.csgotrader.app).
 
-The market's price endpoint gives the median price and the number sold. Steam's
-listing pages hold more history, but refuse this tool's requests (2026-12-17).
+Steam itself answers this tool with 429 (2026-12-17), so the check reads this free
+third-party file instead: Steam price averages over 24 hours, 7 days and 30 days
+for about 49,000 items, in dollars, refreshed by its owner (hourly to daily).
 """
-import re
+import gzip
+import json
 
 import requests
 
-URL = "https://steamcommunity.com/market/priceoverview/"
-EUR = 3   # Steam's currency number
-
-
-class Blocked(Exception):
-    """Steam refused the request (rate limit)."""
-
-
-def amount(text):
-    """'1 234,56€' or '26,--€' as a number."""
-    digits = re.sub(r"[^\d,]", "", str(text).replace("--", "00")).replace(",", ".")
-    return float(digits) if digits else 0.0
+URL = "https://prices.csgotrader.app/latest/steam.json"
+WINDOWS = {"24h": ("last_24h", "24-hour"), "7d": ("last_7d", "7-day"), "30d": ("last_30d", "30-day")}
+ORDER = ["24h", "7d", "30d"]   # a missing figure falls back to the next longer one
 
 
 def parse(payload):
-    """(median price, number sold), both 0 if Steam has no recent sales to report."""
-    if not isinstance(payload, dict):
-        raise ValueError("unexpected answer from Steam")
-    price = amount(payload.get("median_price", ""))
-    sold = int(re.sub(r"\D", "", str(payload.get("volume", ""))) or 0)
-    return (price, sold) if price and sold else (0.0, 0)
+    """{name: {'last_24h': dollars, ...}}; items with no figure at all are left out."""
+    if not isinstance(payload, dict) or not payload:
+        raise ValueError("unexpected answer from the Steam price list")
+    keys = [key for key, _ in WINDOWS.values()]
+    out = {}
+    for name, entry in payload.items():
+        prices = {k: float(entry[k]) for k in keys if isinstance(entry, dict) and entry.get(k)}
+        if prices:
+            out[name] = prices
+    return out
 
 
-def fetch(name):
-    r = requests.get(URL, params={"appid": 730, "currency": EUR, "market_hash_name": name},
-                     headers={"User-Agent": "MStool/0.1"}, timeout=30)
-    if r.status_code in (403, 429):
-        raise Blocked(f"HTTP {r.status_code}")
-    # A name Steam does not know comes back as HTTP 500 with "success": false.
-    if r.status_code == 500 and '"success":false' in r.text:
-        return 0.0, 0
+def fetch_prices():
+    r = requests.get(URL, headers={"User-Agent": "MStool/0.1"}, timeout=60)
     r.raise_for_status()
-    return parse(r.json())
+    try:
+        payload = r.json()
+    except ValueError:                    # served as a gzip file that was not unpacked on the way
+        payload = json.loads(gzip.decompress(r.content))
+    return parse(payload)
+
+
+def price_for(prices, name, window):
+    """(dollars, label) from the chosen window, else the next longer one; (0, '') if none."""
+    entry = prices.get(name, {})
+    for w in ORDER[ORDER.index(window):]:
+        key, label = WINDOWS[w]
+        if entry.get(key):
+            return entry[key], label
+    return 0.0, ""
 
 
 def unverifiable(name):
